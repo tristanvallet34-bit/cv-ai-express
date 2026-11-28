@@ -28,7 +28,7 @@ Options déjà prêtes dans `Input` (branchées au menu Paramètres à l'étape 
 - [x] **4. Collisions et crashs** : casque au sol, réception trop inclinée, impact violent, chute dans le vide ; explosion en fragments, ralenti, rejouer immédiat
 - [x] **5. Score et figures** : flips (simple → quadruple), rotation inversée, BIG/INSANE AIR, GAP, réceptions PERFECT/CLEAN, combo multiplicateur (×10 max), score animé, record
 - [x] **6. Motion design** : 5 ambiances qui se fondent au fil des zones (Neon City, Sunset Circuit, Cyber Tunnel, Dark Void, Holographic Zone) avec bannière animée, soleil qui respire, formes géométriques flottantes, piliers suspendus, impulsions lumineuses sur la piste, traînée de la moto, lignes de vitesse, lueur de boost, flash et zoom sur les grosses figures, matérialisation holographique de la moto, transition en bandes au redémarrage
-- [ ] 7. Menus
+- [x] **7. Menus** : menu principal animé (la moto roule seule en fond), paramètres complets, pause, écran de fin (REJOUER / MENU), sauvegarde automatique, audio synthétisé (moteur, effets, musique générative), FR/EN
 - [ ] 8. Motos et progression
 - [ ] 9. Missions et récompenses
 - [ ] 10. Optimisation mobile
@@ -47,6 +47,11 @@ Options déjà prêtes dans `Input` (branchées au menu Paramètres à l'étape 
 | `js/motion.js` | MotionFX | Lignes de vitesse, traînée, flash, bannières, transitions, apparition |
 | `js/effects.js` | EffectManager | Étincelles, fragments de crash, ondes de choc (pools) |
 | `js/render.js` | Renderer / UI | Décor néon en parallaxe, piste lumineuse, moto, HUD, écrans |
+| `js/ui.js` | UIManager | Écrans HTML/CSS, transitions, paramètres, fin de partie, notifications |
+| `js/save.js` | SaveManager | Sauvegarde JSON versionnée, valeurs par défaut, migration |
+| `js/audio.js` | AudioManager | Son 100 % synthétisé (Web Audio) : moteur, effets, musique par environnement |
+| `js/i18n.js` | — | Textes FR / EN |
+| `js/autopilot.js` | — | Pilote automatique (démo du menu, tests) |
 | `js/game.js` | GameManager | Boucle à pas fixe (240 Hz), états de jeu, record |
 
 Physique : unités en mètres et secondes, axe Y vers le haut, pas fixe de 1/240 s.

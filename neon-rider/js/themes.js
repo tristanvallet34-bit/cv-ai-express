@@ -44,18 +44,22 @@ export const THEMES = [
 
 const mix = (a, b, t) => [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * t)).join(',');
 
-/** Ambiance (couleurs 'r,g,b' prêtes à l'emploi) à une distance donnée. */
-export function themeAt(distance) {
+/**
+ * Ambiance (couleurs 'r,g,b' prêtes à l'emploi) à une distance donnée.
+ * start : environnement de départ choisi dans le menu.
+ */
+export function themeAt(distance, start = 0) {
   const d = Math.max(0, distance);
   const zone = Math.floor(d / ZONE_LEN);
   const local = d - zone * ZONE_LEN;
   let t = clamp((local - (ZONE_LEN - TRANS)) / TRANS, 0, 1);
   t = t * t * (3 - 2 * t);
-  const a = THEMES[zone % THEMES.length];
-  const b = THEMES[(zone + 1) % THEMES.length];
-  const out = { zone, name: a.name, blend: t };
+  const index = (start + zone) % THEMES.length;
+  const a = THEMES[index];
+  const b = THEMES[(index + 1) % THEMES.length];
+  const out = { zone, index, next: (index + 1) % THEMES.length, name: a.name, blend: t, a, b };
   for (const k of Object.keys(a)) {
-    if (k === 'name') continue;
+    if (typeof a[k] === 'string' || typeof a[k] === 'number') continue;
     out[k] = Array.isArray(a[k][0]) ? a[k].map((c, i) => mix(c, b[k][i], t)) : mix(a[k], b[k], t);
   }
   return out;

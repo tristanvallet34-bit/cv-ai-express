@@ -8,6 +8,7 @@ import { PhysicsWorld } from '../js/physics.js';
 import { Track } from '../js/track.js';
 import { Bike } from '../js/bike.js';
 import { Score, evaluateLanding } from '../js/score.js';
+import { makeAutopilot } from '../js/autopilot.js';
 
 let failures = 0;
 const check = (cond, msg) => {
@@ -95,36 +96,12 @@ console.log('Étape 3 — sauts et rotations');
 }
 {
   // Pilote automatique : backflip si le saut est assez haut, puis remise à plat pour la réception.
-  const groundAngle = (track, x) => {
-    const a = track.surfaceY(x - 0.8);
-    const b = track.surfaceY(x + 0.8);
-    return a == null || b == null ? 0 : Math.atan2(b - a, 1.6);
-  };
   let totalFlips = 0;
   let totalLands = 0;
   let totalBad = 0;
   for (const seed of [3, 8, 21, 77, 500]) {
-    let plan = false;
-    const s = ride(seed, 120, (bike) => {
-      const track = ride.track;
-      if (!bike.airborne) { plan = false; return 0; }
-      // Temps de vol restant : on prolonge la trajectoire balistique jusqu'à la piste.
-      let timeLeft = 3;
-      for (let t = 0; t < 3; t += 0.02) {
-        const x = bike.x + bike.vx * t;
-        const y = bike.y + bike.vy * t - 11 * t * t;
-        const gy = track.surfaceY(x);
-        if (gy != null && y < gy + 0.8) { timeLeft = t; break; }
-      }
-      const rot = bike.airRotation;
-      if (rot < 0.1 && bike.airTime < 0.2 && timeLeft > 1.0) plan = true;
-      // On arrête de tourner en tenant compte de la distance de freinage angulaire.
-      const brake = (bike.w * bike.w) / (2 * BASE_BIKE.airSpinAccel) + 0.25;
-      if (plan && rot < Math.PI * 2 - brake) return 1;
-      const target = groundAngle(track, bike.x + bike.vx * Math.min(timeLeft, 0.4));
-      const err = Math.atan2(Math.sin(bike.a - target), Math.cos(bike.a - target));
-      return Math.max(-1, Math.min(1, -err * 2.5 - bike.w * 0.35));
-    });
+    const pilot = makeAutopilot();
+    const s = ride(seed, 120, (bike) => pilot(bike, ride.track));
     totalFlips += s.flipsDone;
     totalLands += s.lands;
     totalBad += s.badLands;
@@ -200,25 +177,8 @@ console.log('Étape 5 — score et figures');
   const game = new Score(0);
   ride.onLand = (e) => game.land(e, 0);
   ride.onScrape = () => game.scrape();
-  let plan = false;
-  const s = ride(21, 90, (bike) => {
-    const track = ride.track;
-    if (!bike.airborne) { plan = false; return 0; }
-    let timeLeft = 3;
-    for (let t = 0; t < 3; t += 0.02) {
-      const gy = track.surfaceY(bike.x + bike.vx * t);
-      if (gy != null && bike.y + bike.vy * t - 11 * t * t < gy + 0.8) { timeLeft = t; break; }
-    }
-    const rot = bike.airRotation;
-    if (rot < 0.1 && bike.airTime < 0.2 && timeLeft > 1.0) plan = true;
-    const brake = (bike.w * bike.w) / (2 * BASE_BIKE.airSpinAccel) + 0.25;
-    if (plan && rot < Math.PI * 2 - brake) return 1;
-    const a = track.surfaceY(bike.x + 0.4 * bike.vx - 0.8);
-    const b = track.surfaceY(bike.x + 0.4 * bike.vx + 0.8);
-    const target = a == null || b == null ? 0 : Math.atan2(b - a, 1.6);
-    const err = Math.atan2(Math.sin(bike.a - target), Math.cos(bike.a - target));
-    return Math.max(-1, Math.min(1, -err * 2.5 - bike.w * 0.35));
-  });
+  const pilot = makeAutopilot();
+  const s = ride(21, 90, (bike) => pilot(bike, ride.track));
   ride.onLand = ride.onScrape = null;
   game.update(0, s.distance);
   check(!s.crashed && game.stats.flips >= 5, `pilote auto : ${game.stats.flips} flips, ${game.stats.perfects} réceptions parfaites, combo max ×${game.stats.maxCombo}, score ${game.total}`);

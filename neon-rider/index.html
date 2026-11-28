@@ -6,15 +6,89 @@
 <meta name="theme-color" content="#05010f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Neon Rider — jeu de moto arcade néon : sauts, flips, combos.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
 <title>Neon Rider</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <canvas id="game"></canvas>
+<div id="ui">
+  <!-- Boutons pendant la partie -->
+  <div id="play-ui" hidden>
+    <button id="btn-pause" class="icon-btn" aria-label="Pause">
+      <svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+    </button>
+    <div id="controls-hint"></div>
+  </div>
+
+  <!-- Menu principal -->
+  <section id="scr-menu" class="screen">
+    <header class="topbar">
+      <div class="lvl" id="m-lvl">
+        <span class="lvl-badge"><small data-i18n="level"></small><b id="m-level">1</b></span>
+        <span class="xpbar"><i id="m-xp"></i></span>
+      </div>
+      <div class="coins"><span class="coin-ico"></span><b id="m-coins">0</b></div>
+    </header>
+    <div class="logo">
+      <h1 class="logo-text" data-text="NEON RIDER">NEON RIDER</h1>
+      <p class="tagline" data-i18n="tagline"></p>
+    </div>
+    <div class="env-pick" id="env-pick">
+      <button class="arrow" id="env-prev" aria-label="Précédent">‹</button>
+      <div class="env-label"><small data-i18n="start_env"></small><b id="env-name">NEON CITY</b></div>
+      <button class="arrow" id="env-next" aria-label="Suivant">›</button>
+    </div>
+    <nav class="menu-nav">
+      <button class="nav-btn" data-go="garage"><span class="ico" data-ico="garage"></span><span data-i18n="garage"></span></button>
+      <button class="nav-btn" data-go="missions"><span class="ico" data-ico="missions"></span><span data-i18n="missions"></span><em class="badge" id="badge-missions" hidden>!</em></button>
+      <button class="play-btn" id="btn-play"><span data-i18n="play"></span></button>
+      <button class="nav-btn" data-go="shop"><span class="ico" data-ico="shop"></span><span data-i18n="shop"></span></button>
+      <button class="nav-btn" data-go="settings"><span class="ico" data-ico="settings"></span><span data-i18n="settings"></span></button>
+    </nav>
+  </section>
+
+  <section id="scr-settings" class="screen panel-screen">
+    <div class="panel">
+      <header class="panel-head"><button class="back-btn" data-back>‹ <span data-i18n="back"></span></button><h2 data-i18n="settings"></h2></header>
+      <div class="panel-body" id="settings-body"></div>
+    </div>
+  </section>
+
+  <section id="scr-garage" class="screen panel-screen"><div class="panel wide" id="garage"></div></section>
+  <section id="scr-shop" class="screen panel-screen"><div class="panel wide" id="shop"></div></section>
+  <section id="scr-missions" class="screen panel-screen"><div class="panel wide" id="missions"></div></section>
+
+  <section id="scr-pause" class="screen modal-screen">
+    <div class="modal">
+      <h2 class="modal-title" data-i18n="paused"></h2>
+      <div class="modal-actions vertical">
+        <button class="btn primary" id="btn-resume" data-i18n="resume"></button>
+        <button class="btn" id="btn-restart" data-i18n="restart"></button>
+        <button class="btn" id="btn-pause-settings" data-i18n="settings"></button>
+        <button class="btn ghost" id="btn-pause-menu" data-i18n="menu"></button>
+      </div>
+    </div>
+  </section>
+
+  <section id="scr-over" class="screen modal-screen">
+    <div class="modal over" id="over"></div>
+  </section>
+
+  <section id="scr-reveal" class="screen modal-screen reveal-screen">
+    <div class="reveal" id="reveal"></div>
+  </section>
+
+  <div id="toasts" aria-live="polite"></div>
+  <div id="rotate-hint"><div class="phone"></div><p data-i18n="rotate_device"></p></div>
+</div>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

@@ -17,8 +17,9 @@ const THICK = 1.1;       // épaisseur visuelle/physique des plateformes
 export const BOOST = 1.45; // multiplicateur de vitesse des bandes d'accélération
 
 export class Track {
-  constructor(world, seed = 1) {
+  constructor(world, seed = 1, opts = {}) {
     this.world = world;
+    this.speedMul = opts.speedMul || 1; // les motos rapides ont des sauts calculés plus longs
     this.rng = mulberry32(seed);
     this.solids = [];
     this.x = -25;
@@ -35,7 +36,7 @@ export class Track {
   }
 
   speedAt(x) {
-    return cruiseSpeed(Math.max(0, x));
+    return cruiseSpeed(Math.max(0, x)) * this.speedMul;
   }
 
   // ------------------------------------------------------------------ construction

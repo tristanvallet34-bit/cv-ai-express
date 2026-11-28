@@ -52,8 +52,8 @@ export class Effects {
    * Désassemble la moto : chaque pièce devient un fragment indépendant qui hérite
    * de la vitesse de la moto, part dans une direction aléatoire et rebondit sur la piste.
    */
-  explodeBike(bike) {
-    const d = bike.def;
+  explodeBike(bike, look) {
+    const d = look || bike.def;
     const c = Math.cos(bike.a);
     const s = Math.sin(bike.a);
     const toWorld = (lx, ly) => [bike.x + lx * c - ly * s, bike.y + lx * s + ly * c];

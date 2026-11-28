@@ -1,9 +1,11 @@
 /**
- * GameManager — orchestre la partie : boucle à pas fixe, états, liaisons entre modules.
+ * GameManager — orchestre le jeu : boucle à pas fixe, états, liaisons entre modules.
  *
- *   ready   : écran titre, la moto attend
+ *   menu    : menus affichés ; en arrière-plan la moto roule seule (pilote automatique)
  *   playing : la moto roule, le joueur pilote
- *   crashed : la moto a explosé ; ralenti, puis écran de fin (un appui = rejouer)
+ *   paused  : partie figée, menu de pause
+ *   crashed : la moto a explosé ; ralenti, puis écran de fin
+ *   over    : écran de fin de partie (REJOUER / MENU)
  */
 import { PHYS, BASE_BIKE, cruiseSpeed } from './config.js';
 import { PhysicsWorld } from './physics.js';
@@ -15,84 +17,197 @@ import { Input } from './input.js';
 import { Effects } from './effects.js';
 import { Score } from './score.js';
 import { MotionFX } from './motion.js';
-import { themeAt } from './themes.js';
+import { themeAt, THEMES } from './themes.js';
+import { SaveManager } from './save.js';
+import { AudioManager } from './audio.js';
+import { UI } from './ui.js';
+import { setLang } from './i18n.js';
+import { makeAutopilot } from './autopilot.js';
 
-const BEST_KEY = 'neonrider.best';          // meilleure distance
-const BEST_SCORE_KEY = 'neonrider.bestScore';
-const REPLAY_DELAY = 0.55; // délai réel avant d'accepter « rejouer » (évite un appui accidentel)
+const OVER_DELAY = 0.75; // s entre le crash et l'écran de fin (le temps de voir l'explosion)
 
 export class Game {
   constructor(canvas) {
+    this.save = new SaveManager();
+    setLang(this.save.data.settings.lang);
     this.renderer = new Renderer(canvas);
     this.input = new Input(canvas);
-    this.input.onPress = () => this.press();
     this.camera = new Camera();
     this.effects = new Effects();
-    this.bike = new Bike(BASE_BIKE);
-    this.state = 'ready';
-    this.titleHint = 'TOUCHEZ POUR ROULER';
+    this.motion = new MotionFX();
+    this.audio = new AudioManager();
+    this.bikeDef = BASE_BIKE;
+    this.bike = new Bike(this.bikeDef);
+    this.score = new Score(this.save.data.best.score);
+    this.pilot = makeAutopilot();
+    this.popups = [];
+    this.state = 'menu';
     this.acc = 0;
     this.last = 0;
     this.timeScale = 1;
     this.slowMo = 0;
     this.crashTime = 0;
-    this.best = loadNum(BEST_KEY);
-    this.score = new Score(loadNum(BEST_SCORE_KEY));
-    this.popups = [];   // textes animés au-dessus de la moto
-    this.motion = new MotionFX();
-    this.renderer.setTheme(themeAt(0));
     this.zone = 0;
-    this.newRecord = false;
     this.seed = (Math.random() * 1e9) | 0;
-    this.newRun();
+    this.ui = new UI(this);
+    this.applySettings();
+    this.newRun(true);
+    this.ui.show('menu');
+
     window.addEventListener('resize', () => this.renderer.resize());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        if (this.state === 'playing') this.pause();
+        this.audio.suspend();
+      } else if (this.audio.ctx) this.audio.unlock();
+    });
+    const unlock = () => this.audio.unlock();
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
   }
 
-  newRun() {
+  // ---------------------------------------------------------------- réglages
+
+  applySettings() {
+    const s = this.save.data.settings;
+    setLang(s.lang);
+    this.audio.setVolumes(s.music, s.sfx);
+    this.input.invert = s.invert;
+    this.input.oneButton = s.oneButton;
+    this.effects.intensity = 0.3 + 0.7 * s.fx;
+    this.motion.intensity = s.fx;
+    this.renderer.setQuality(s.saver ? 'low' : s.quality, s.fx);
+    this.fpsCap = s.saver ? 30 : 0;
+    if (this.ui) this.ui.applyLang();
+  }
+
+  vibrate(ms) {
+    if (this.save.data.settings.vibration && navigator.vibrate) navigator.vibrate(ms);
+  }
+
+  requestFullscreen() {
+    const el = document.documentElement;
+    if (document.fullscreenElement || !el.requestFullscreen) return;
+    if (!matchMedia('(pointer: coarse)').matches) return; // seulement sur mobile
+    el.requestFullscreen({ navigationUI: 'hide' }).then(() => {
+      if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
+    }).catch(() => {});
+  }
+
+  // ---------------------------------------------------------------- environnements de départ
+
+  startEnv() {
+    return this.save.data.envs.start || 0;
+  }
+
+  startEnvName() {
+    return THEMES[this.startEnv() % THEMES.length].name;
+  }
+
+  hasEnvChoice() {
+    return this.save.data.envs.discovered.length > 1;
+  }
+
+  cycleStartEnv(dir) {
+    const list = [...this.save.data.envs.discovered].sort((a, b) => a - b);
+    const i = list.indexOf(this.startEnv());
+    this.save.data.envs.start = list[(i + dir + list.length) % list.length];
+    this.save.save();
+    this.ui.refreshMenu();
+    this.newRun(true);
+  }
+
+  // ---------------------------------------------------------------- cycle de vie d'une partie
+
+  newRun(attract = false) {
+    this.attract = attract;
     this.world = new PhysicsWorld();
-    this.track = new Track(this.world, this.seed++);
+    this.track = new Track(this.world, this.seed++, { speedMul: this.bikeDef.speedMul || 1 });
     this.track.update(200, -100);
-    this.bike.reset(0, this.track.surfaceY(0) + this.bike.def.wheelR - this.bike.def.wheelY + 0.05);
+    this.bike = new Bike(this.bikeDef);
+    this.bike.reset(0, this.track.surfaceY(0) + this.bikeDef.wheelR - this.bikeDef.wheelY + 0.05);
     this.effects.clear();
     this.score.reset();
+    this.score.best = this.save.data.best.score;
     this.popups.length = 0;
     this.motion.restart();
     this.zone = 0;
     this.distance = 0;
     this.timeScale = 1;
     this.slowMo = 0;
-    this.newRecord = false;
+    this.crashTime = 0;
     this.camera.aspect = this.renderer.W / this.renderer.H;
     this.camera.snap(this.bike);
+    this.applyTheme(true);
   }
 
-  /** Tout nouvel appui : démarrer, ou rejouer après un crash. */
-  press() {
-    if (this.state === 'ready') {
-      this.state = 'playing';
-      this.motion.showBanner(themeAt(0).name, 'ZONE 1');
-    } else if (this.state === 'crashed' && this.crashTime > REPLAY_DELAY) {
-      this.newRun();
-      this.state = 'playing';
-    }
+  play() {
+    this.newRun(false);
+    this.state = 'playing';
+    this.motion.showBanner(this.theme.name, `ZONE ${this.zone + 1}`);
+    this.audio.setTheme(this.theme.index, 1);
   }
+
+  replay() {
+    this.ui.show('none');
+    this.play();
+  }
+
+  pause() {
+    if (this.state !== 'playing') return;
+    this.state = 'paused';
+    this.audio.engine(0, 0, false, false);
+    this.ui.show('pause');
+  }
+
+  resume() {
+    if (this.state !== 'paused') return;
+    this.state = 'playing';
+    this.last = 0;
+    this.ui.show('none');
+  }
+
+  toMenu() {
+    this.state = 'menu';
+    this.newRun(true);
+    this.audio.setTheme(this.theme.index, 0);
+    this.ui.show('menu');
+  }
+
+  resetProgress() {
+    this.save.reset();
+    this.score.best = 0;
+    this.onProfileChanged();
+  }
+
+  /** Point d'extension : la progression (motos, environnements) a changé. */
+  onProfileChanged() {
+    this.ui.refreshMenu();
+  }
+
+  // ---------------------------------------------------------------- simulation
 
   /** Commande envoyée à la moto à chaque pas de physique. */
   control() {
+    const s = this.save.data.settings;
+    const target = cruiseSpeed(this.bike.x) * (this.bikeDef.speedMul || 1);
+    if (this.attract) return { spin: this.pilot(this.bike, this.track), target, sens: 1 };
     const playing = this.state === 'playing';
-    return { spin: playing ? this.input.spin : 0, target: playing ? cruiseSpeed(this.bike.x) : 0 };
+    return { spin: playing ? this.input.spin : 0, target: playing ? target : 0, sens: s.sensitivity };
   }
 
   update(dt) {
     const bike = this.bike;
+    if (this.state === 'paused') return;
     // Ralenti bref au moment du crash, puis retour progressif à la vitesse normale.
     if (this.slowMo > 0) {
       this.slowMo -= dt;
       this.timeScale = this.slowMo > 0.15 ? 0.22 : 0.22 + (1 - 0.22) * (1 - Math.max(0, this.slowMo) / 0.15);
     } else this.timeScale = 1;
     const sdt = dt * this.timeScale;
+    const live = this.state === 'playing' || (this.state === 'menu' && !bike.crash);
 
-    if (this.state !== 'crashed') {
+    if (live) {
       this.acc += sdt;
       let n = 0;
       while (this.acc >= PHYS.dt && n++ < PHYS.maxSubSteps) {
@@ -103,93 +218,139 @@ export class Game {
       if (n >= PHYS.maxSubSteps) this.acc = 0;
       this.handleBikeEvents();
       if (!bike.crash && bike.y < this.track.killY(bike.x)) bike.crash = { cause: 'void' };
-      if (bike.crash && this.state === 'playing') this.onCrash();
+      if (bike.crash) this.onCrash();
     } else {
       this.crashTime += dt;
+      if (this.state === 'crashed' && this.crashTime > OVER_DELAY) this.finishRun();
+      if (this.state === 'menu' && this.crashTime > 1.4) this.newRun(true);
     }
 
     this.effects.update(sdt, this.world);
     this.track.update(bike.x + 160, bike.x - 60);
-    if (this.state === 'playing') {
+    if (this.state === 'playing' || this.state === 'menu') {
       this.distance = Math.max(this.distance, bike.x);
-      this.score.update(dt, this.distance);
+      if (this.state === 'playing') this.score.update(dt, this.distance);
     }
     this.updatePopups(dt);
-
-    // Ambiance : fondu des couleurs entre zones, bannière à l'entrée d'une nouvelle zone
-    const theme = themeAt(this.distance);
-    this.renderer.setTheme(theme);
-    if (theme.zone !== this.zone && this.state === 'playing') {
-      this.zone = theme.zone;
-      this.motion.showBanner(theme.name, `ZONE ${theme.zone + 1}`);
-    }
-    this.motion.update(sdt, bike, this.renderer.W, this.renderer.H, this.state !== 'crashed');
+    this.applyTheme(false);
+    this.motion.update(sdt, bike, this.renderer.W, this.renderer.H, !bike.crash);
+    this.audio.engine(bike.speed, bike.throttle, !bike.crash && (this.state === 'playing' || this.state === 'menu'), bike.airborne);
 
     this.camera.aspect = this.renderer.W / this.renderer.H;
-    if (this.state !== 'crashed') this.camera.update(sdt, bike, this.groundBelow());
+    if (!bike.crash) this.camera.update(sdt, bike, this.groundBelow());
     else this.camera.shake = Math.max(0, this.camera.shake - dt * 2);
   }
+
+  /** Ambiance : fondu des couleurs entre zones, bannière et musique à l'entrée d'une zone. */
+  applyTheme(force) {
+    const theme = themeAt(this.distance, this.startEnv());
+    this.theme = theme;
+    this.renderer.setTheme(theme);
+    if (theme.zone !== this.zone || force) {
+      const changed = theme.zone !== this.zone;
+      this.zone = theme.zone;
+      if (changed && this.state === 'playing') {
+        this.motion.showBanner(theme.name, `ZONE ${theme.zone + 1}`);
+        this.onZoneEntered(theme);
+      }
+      this.audio.setTheme(theme.index, this.state === 'playing' ? 1 : 0);
+    }
+  }
+
+  /** Point d'extension : nouvelle zone atteinte pendant une partie. */
+  onZoneEntered() {}
 
   handleBikeEvents() {
     const bike = this.bike;
     const fx = this.effects;
+    const playing = this.state === 'playing';
+    const look = this.look || {};
     for (const e of bike.events) {
-      if (e.type === 'land' && !bike.crash && this.state === 'playing') {
+      if (e.type === 'takeoff' && playing) this.audio.jump();
+      if (e.type !== 'land' || bike.crash) continue;
+      if (playing) {
         const res = this.score.land(e, this.track.difficulty(bike.x));
-        if (res.gained >= 250) {
-          // Figure spectaculaire : léger zoom et flash aux couleurs de la zone
-          this.camera.zoomPunch = Math.max(this.camera.zoomPunch, Math.min(1, res.gained / 600));
-          this.motion.punch(themeAt(this.distance).track, Math.min(0.3, res.gained / 2500));
-        }
+        if (res.flips) this.audio.flip(res.flips);
         if (res.landing === 'perfect' && res.tricks.length) {
+          this.audio.perfect();
+          this.vibrate(15);
           fx.ring(bike.x, bike.y - 0.6, '#7dffb0', 3, 0.45);
           this.camera.zoomPunch = 1;
         }
-      }
-      if (e.type === 'land' && !bike.crash) {
-        // Étincelles proportionnelles à la violence de la réception
-        const n = Math.min(40, 6 + e.impact * 2.5);
-        for (const wh of bike.wheels) {
-          if (!wh.contact) continue;
-          const [rx, ry] = bike.rot(wh.lx, wh.ly);
-          const cx = bike.x + rx - wh.nx * bike.def.wheelR;
-          const cy = bike.y + ry - wh.ny * bike.def.wheelR;
-          fx.burst(cx, cy, n / 2, 4 + e.impact * 0.6, bike.def.color, wh.nx, wh.ny, 1.2, 0.45);
+        if (res.gained >= 250) {
+          // Figure spectaculaire : léger zoom et flash aux couleurs de la zone
+          this.camera.zoomPunch = Math.max(this.camera.zoomPunch, Math.min(1, res.gained / 600));
+          this.motion.punch(this.theme.track, Math.min(0.3, res.gained / 2500));
         }
-        if (e.airTime > 0.7) this.camera.shake = Math.min(1, e.impact * 0.05);
       }
+      this.audio.land(e.impact);
+      // Étincelles proportionnelles à la violence de la réception
+      const n = Math.min(40, 6 + e.impact * 2.5);
+      for (const wh of bike.wheels) {
+        if (!wh.contact) continue;
+        const [rx, ry] = bike.rot(wh.lx, wh.ly);
+        const cx = bike.x + rx - wh.nx * bike.def.wheelR;
+        const cy = bike.y + ry - wh.ny * bike.def.wheelR;
+        fx.burst(cx, cy, n / 2, 4 + e.impact * 0.6, look.spark || bike.def.color, wh.nx, wh.ny, 1.2, 0.45);
+      }
+      if (e.airTime > 0.7) this.camera.shake = Math.min(1, e.impact * 0.05);
     }
     bike.events.length = 0;
-    // Le châssis frotte sans casser : gerbe d'étincelles orange
-    if (bike.bodyHit && !bike.crash && this.state === 'playing') this.score.scrape();
+    if (bike.boostTime > 0.85 && !this.wasBoost && playing) this.audio.boost();
+    this.wasBoost = bike.boostTime > 0.85;
+    // Le châssis frotte sans casser : gerbe d'étincelles orange, combo perdu
+    if (bike.bodyHit && !bike.crash && playing) this.score.scrape();
     if (bike.bodyHit && !bike.crash && Math.random() < 0.5) {
       fx.burst(bike.x, bike.y - 0.2, 3, 5, '#ffaa33', -1, 0.6, 0.8, 0.3);
     }
   }
 
   onCrash() {
-    this.state = 'crashed';
     this.crashTime = 0;
+    this.effects.explodeBike(this.bike, this.look);
+    if (this.state === 'menu') return; // mode démo : on repart discrètement
+    this.state = 'crashed';
     this.slowMo = 0.45;
     this.camera.shake = 1;
-    this.effects.explodeBike(this.bike);
     this.motion.punch('255,140,80', 0.45);
-    this.score.distancePts = Math.max(this.score.distancePts, this.distance);
-    this.newRecord = this.score.finish();
-    saveNum(BEST_SCORE_KEY, this.score.best);
-    if (this.distance > this.best) {
-      this.best = Math.floor(this.distance);
-      saveNum(BEST_KEY, this.best);
-    }
+    this.audio.crash();
+    this.vibrate([40, 30, 80]);
   }
 
-  /** Transforme les messages du score en textes animés ancrés au-dessus de la moto. */
+  /** Fin de partie : records et sauvegarde, puis écran de fin. */
+  finishRun() {
+    this.state = 'over';
+    const sc = this.score;
+    sc.distancePts = Math.max(sc.distancePts, this.distance);
+    const newRecord = sc.finish();
+    const d = this.save.data;
+    d.best.score = Math.max(d.best.score, sc.total);
+    d.best.distance = Math.max(d.best.distance, Math.floor(this.distance));
+    d.stats.runs++;
+    d.stats.distance += Math.floor(this.distance);
+    d.stats.flips += sc.stats.flips;
+    d.stats.figures += sc.stats.figures;
+    const res = {
+      score: sc.total, distance: this.distance, best: d.best.score, newRecord,
+      stats: sc.stats, coins: 0, missions: [], levelUps: [],
+    };
+    this.onRunFinished(res);
+    this.save.save();
+    this.ui.showGameOver(res);
+  }
+
+  /** Point d'extension : récompenses de fin de partie (pièces, XP, missions). */
+  onRunFinished() {}
+
+  /** Transforme les messages du score en textes animés ancrés au-dessus de la moto (+ sons). */
   updatePopups(dt) {
     const feed = this.score.feed;
     let slot = 0;
     while (feed.length) {
       const m = feed.shift();
-      // Les nouveaux textes poussent les anciens vers le haut
+      if (m.kind === 'combo') this.audio.combo(this.score.multiplier);
+      if (m.kind === 'bad') this.audio.comboLost();
+      if (m.kind === 'record') { this.audio.record(); this.motion.punch('255,255,255', 0.25); }
       for (const p of this.popups) if (p.kind !== 'record') p.slot++;
       this.popups.push({ ...m, t: 0, life: m.kind === 'record' ? 2 : 1.4, slot: 0, delay: slot++ * 0.08 });
     }
@@ -208,23 +369,27 @@ export class Game {
     return y == null ? this.track.surfaceY(b.x) : y;
   }
 
+  // ---------------------------------------------------------------- rendu et boucle
+
   render() {
     const r = this.renderer;
+    const inRun = this.state === 'playing' || this.state === 'paused' || this.state === 'crashed';
     r.background(this.camera);
     r.worldTransform(this.camera);
     r.track(this.track, this.camera);
-    r.trail(this.motion.trail, this.bike.def.accent);
-    if (this.state !== 'crashed') r.bike(this.bike, this.motion.reveal);
+    r.trail(this.motion.trail, this.look);
+    if (!this.bike.crash) r.bike(this.bike, this.motion.reveal, this.look);
     this.effects.draw(r.ctx, r.ppm);
-    if (this.state !== 'ready') r.hud(this);
-    r.popups(this);
+    if (inRun) {
+      r.hud(this);
+      r.popups(this);
+    }
     r.motionOverlay(this.motion, this);
     if (this.state === 'playing') r.touchZones(this.input);
-    if (this.state === 'ready') r.title(this);
-    if (this.state === 'crashed') r.crashScreen(this, this.crashTime > REPLAY_DELAY);
   }
 
   frame(t) {
+    if (this.fpsCap && this.last && t - this.last < 1000 / this.fpsCap - 2) return;
     const dt = Math.min(0.05, this.last ? (t - this.last) / 1000 : 0);
     this.last = t;
     this.renderer.time += dt;
@@ -239,12 +404,4 @@ export class Game {
     };
     requestAnimationFrame(loop);
   }
-}
-
-// Sauvegarde minimale des records (le SaveManager complet arrive avec la progression).
-function loadNum(key) {
-  try { return Number(localStorage.getItem(key)) || 0; } catch { return 0; }
-}
-function saveNum(key, v) {
-  try { localStorage.setItem(key, String(v)); } catch { /* stockage indisponible */ }
 }

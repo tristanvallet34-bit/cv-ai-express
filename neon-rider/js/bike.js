@@ -135,10 +135,11 @@ export class Bike {
 
     // ---- Contrôle de rotation
     const spin = ctrl.spin || 0;
+    const sens = ctrl.sens || 1; // sensibilité réglable dans les paramètres
     if (!anyContact) {
-      const target = spin * d.airSpinMax;
+      const target = spin * d.airSpinMax * sens;
       if (spin !== 0) {
-        const step = d.airSpinAccel * dt;
+        const step = d.airSpinAccel * sens * dt;
         this.w += clamp(target - this.w, -step, step);
       } else {
         this.w *= Math.exp(-d.airSpinDrag * dt);
