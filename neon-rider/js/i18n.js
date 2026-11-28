@@ -42,6 +42,9 @@ const STR = {
     m_runs: 'Jouer {n} parties', m_gaps_total: 'Franchir {n} vides', m_zone_run: 'Atteindre la zone {n} sans crash',
     m_unlock_bike: 'Débloquer une nouvelle moto',
     env_discovered: 'Nouvel environnement : {name}',
+    save_label: 'Sauvegarde', export_save: 'EXPORTER', import_save: 'IMPORTER', copied: 'Code de sauvegarde copié',
+    import_prompt: 'Collez votre code de sauvegarde :', import_ok: 'Sauvegarde importée', import_bad: 'Code invalide',
+    export_prompt: 'Copiez ce code pour retrouver votre progression sur un autre appareil :',
   },
   en: {
     play: 'PLAY', garage: 'GARAGE', missions: 'MISSIONS', shop: 'SHOP', settings: 'SETTINGS',
@@ -79,6 +82,9 @@ const STR = {
     m_runs: 'Play {n} runs', m_gaps_total: 'Clear {n} gaps', m_zone_run: 'Reach zone {n} without crashing',
     m_unlock_bike: 'Unlock a new bike',
     env_discovered: 'New environment: {name}',
+    save_label: 'Save data', export_save: 'EXPORT', import_save: 'IMPORT', copied: 'Save code copied',
+    import_prompt: 'Paste your save code:', import_ok: 'Save imported', import_bad: 'Invalid code',
+    export_prompt: 'Copy this code to restore your progress on another device:',
   },
 };
 

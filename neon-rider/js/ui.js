@@ -217,6 +217,19 @@ export class UI {
       row('language', seg('lang', [['fr', 'FRANÇAIS'], ['en', 'ENGLISH']])),
       row('vibration', toggle('vibration')),
       row('saver', toggle('saver')),
+      row('save_label', h('div', { style: { display: 'flex', gap: '6px' } },
+        h('button.btn.small', { onclick: () => {
+          const code = g.save.exportCode();
+          const done = () => this.toast(t('copied'), '#7dffb0');
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, () => window.prompt(t('export_prompt'), code));
+          else window.prompt(t('export_prompt'), code);
+        } }, t('export_save')),
+        h('button.btn.small', { onclick: () => {
+          const code = window.prompt(t('import_prompt'));
+          if (!code) return;
+          if (g.save.importCode(code)) { g.applySettings(); g.onProfileChanged(); this.toast(t('import_ok'), '#7dffb0'); this.buildSettings(); }
+          else { g.audio.error(); this.toast(t('import_bad'), '#ff5470'); }
+        } }, t('import_save')))),
       h('div.set-row.stagger', {}, h('button.btn.danger.small', { onclick: () => {
         if (window.confirm(t('reset_confirm'))) { g.resetProgress(); this.toast(t('reset')); }
       } }, t('reset'))),

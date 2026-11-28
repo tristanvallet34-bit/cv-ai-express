@@ -1,0 +1,8 @@
+{
+  "appId": "com.neonrider.game",
+  "appName": "Neon Rider",
+  "webDir": ".",
+  "backgroundColor": "#05010f",
+  "android": { "allowMixedContent": false },
+  "ios": { "contentInset": "never" }
+}

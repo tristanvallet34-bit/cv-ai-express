@@ -67,7 +67,11 @@ export class Game {
     this.ui.show('menu');
     if (dailyState(this.save.data).canClaim) setTimeout(() => this.ui.toast(`★ ${t('daily')}`, '#ffd166'), 900);
 
-    window.addEventListener('resize', () => this.renderer.resize());
+    window.addEventListener('resize', () => {
+      this.renderer.resize();
+      // Téléphone passé en portrait pendant la partie : pause automatique
+      if (this.state === 'playing' && innerHeight > innerWidth && matchMedia('(pointer: coarse)').matches) this.pause();
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         if (this.state === 'playing') this.pause();
@@ -89,9 +93,47 @@ export class Game {
     this.input.oneButton = s.oneButton;
     this.effects.intensity = 0.3 + 0.7 * s.fx;
     this.motion.intensity = s.fx;
-    this.renderer.setQuality(s.saver ? 'low' : s.quality, s.fx);
+    this.qualityMode = s.saver ? 'low' : s.quality;
+    if (this.autoLevel == null) this.autoLevel = 2;
+    this.applyQuality();
     this.fpsCap = s.saver ? 30 : 0;
     if (this.ui) this.ui.applyLang();
+  }
+
+  /** Niveau effectif : fixé par le joueur, ou choisi automatiquement selon les performances. */
+  applyQuality() {
+    const names = ['low', 'medium', 'high'];
+    const level = this.qualityMode === 'auto' ? this.autoLevel : names.indexOf(this.qualityMode);
+    this.qualityLevel = level;
+    this.renderer.setQuality(names[level], this.save.data.settings.fx);
+    this.effects.maxParts = [180, 320, 500][level];
+    this.renderer.ambient.count = [0, 30, 46][level];
+  }
+
+  /**
+   * Qualité automatique : on mesure l'intervalle entre images et le coût de calcul.
+   * Trop lent (< ~48 i/s) → on baisse d'un cran ; large marge pendant 8 s → on remonte.
+   */
+  monitor(interval, cost) {
+    const p = this.perf || (this.perf = { t: 0, n: 0, iv: 0, cost: 0, good: 0 });
+    p.n++;
+    p.iv += interval;
+    p.cost += cost;
+    p.t += interval;
+    if (p.t < 2000) return;
+    const iv = p.iv / p.n;
+    const c = p.cost / p.n;
+    this.fps = Math.round(1000 / iv);
+    p.t = p.n = p.iv = p.cost = 0;
+    if (this.qualityMode !== 'auto' || this.fpsCap) return;
+    if (iv > 21 && this.autoLevel > 0) {
+      this.autoLevel--;
+      p.good = 0;
+      this.applyQuality();
+    } else if (c < 6 && iv < 18 && this.autoLevel < 2) {
+      p.good += 2;
+      if (p.good >= 8) { this.autoLevel++; p.good = 0; this.applyQuality(); }
+    } else p.good = 0;
   }
 
   vibrate(ms) {
@@ -490,11 +532,14 @@ export class Game {
 
   frame(t) {
     if (this.fpsCap && this.last && t - this.last < 1000 / this.fpsCap - 2) return;
-    const dt = Math.min(0.05, this.last ? (t - this.last) / 1000 : 0);
+    const interval = this.last ? t - this.last : 16.7;
+    const dt = Math.min(0.05, interval / 1000);
     this.last = t;
+    const t0 = performance.now();
     this.renderer.time += dt;
     this.update(dt);
     this.render();
+    if (interval < 200) this.monitor(interval, performance.now() - t0);
   }
 
   run() {

@@ -11,6 +11,27 @@ cd neon-rider && python3 -m http.server 8000
 ```
 Sur téléphone : menu du navigateur → « Ajouter à l'écran d'accueil » pour l'avoir en plein écran.
 
+## Installer sur téléphone
+- **Web / PWA** : héberger le dossier en HTTPS (GitHub Pages, Netlify…), ouvrir la page puis « Ajouter à l'écran d'accueil ». Le jeu fonctionne ensuite hors ligne.
+- **Android / iOS (applications natives)** avec [Capacitor](https://capacitorjs.com) — `capacitor.config.json` est fourni :
+  ```bash
+  npm i -D @capacitor/cli @capacitor/core @capacitor/android @capacitor/ios
+  npx cap add android && npx cap add ios
+  npx cap sync
+  npx cap open android   # Android Studio → générer l'APK / AAB
+  npx cap open ios       # Xcode (sur Mac) → archiver pour l'App Store
+  ```
+
+## Performances
+- La qualité **Auto** mesure l'intervalle entre images et le coût de calcul : sous ~48 i/s elle baisse d'un cran (Haute → Moyenne → Basse), et remonte après 8 s de marge.
+- Basse : définition 1×, sans halos ni décor animé ; Moyenne : 1,5× ; Haute : 2×.
+- Mode économie d'énergie : 30 i/s et qualité basse.
+- Les silhouettes de décor sont mises en cache hors écran ; particules et effets sont recyclés (pools).
+
+## Sauvegarde
+Automatique (stockage local). Pour changer d'appareil : Paramètres → Sauvegarde → **Exporter** (code copié), puis **Importer** sur l'autre appareil.
+Une synchronisation cloud demanderait un serveur de comptes : non incluse.
+
 ## Commandes
 | Action | Tactile | Clavier |
 |---|---|---|
@@ -31,7 +52,7 @@ Options déjà prêtes dans `Input` (branchées au menu Paramètres à l'étape 
 - [x] **7. Menus** : menu principal animé (la moto roule seule en fond), paramètres complets, pause, écran de fin (REJOUER / MENU), sauvegarde automatique, audio synthétisé (moteur, effets, musique générative), FR/EN
 - [x] **8. Motos et progression** : 8 motos (classique, rapide, légère, lourde, futuristes, légendaires) aux réglages et effets propres, Neon Coins sur la piste (aimantées), niveaux et XP, garage avec plateau tournant, boutique et personnalisation (7 emplacements + 5 styles), 8 environnements à découvrir
 - [x] **9. Missions et récompenses** : 3 missions actives renouvelées (12 types, difficulté croissante), récompenses en pièces et XP, récompense du jour sur 7 jours avec série, doubleur et objet offert, collection d'environnements
-- [ ] 10. Optimisation mobile
+- [x] **10. Optimisation mobile** : qualité automatique selon les performances mesurées, définition et effets adaptés, cache des décors, plafonds de particules, mode économie (30 i/s), pause automatique (arrière-plan, portrait), plein écran + verrouillage paysage, jeu hors ligne (service worker), icônes d'installation, export/import de la sauvegarde
 
 ## Architecture
 | Fichier | Module | Rôle |

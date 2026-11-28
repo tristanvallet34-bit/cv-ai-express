@@ -25,27 +25,58 @@ export function buildSkyline(seed = 7) {
 
 const SKY = buildSkyline(7);
 
-/** Silhouette d'immeubles (ou d'usines) qui défile. */
+const cache = new Map();
+let cacheable = false; // vrai hors des fondus de zone (couleurs stables)
+
+/**
+ * Silhouette d'immeubles (ou d'usines) qui défile.
+ * Optimisation mobile : hors transition, la bande est dessinée une seule fois dans un canvas
+ * hors écran puis recopiée (2 drawImage au lieu de ~150 rectangles par image).
+ */
 function skyline(ctx, W, cam, par, base, maxH, fill, edge, style) {
   const span = SKY.width;
   const scroll = (cam.x * par * 22) % span;
+  if (cacheable && typeof document !== 'undefined') {
+    const k = ctx.getTransform().a || 1;
+    const top = Math.floor(base - maxH * 1.4);
+    const key = `${fill}|${edge}|${style}|${Math.round(maxH)}|${Math.round(base - top)}|${k}`;
+    let img = cache.get(key);
+    if (!img) {
+      if (cache.size > 16) cache.clear();
+      img = document.createElement('canvas');
+      img.width = Math.ceil(span * k);
+      img.height = Math.ceil((base - top + 2) * k);
+      const c = img.getContext('2d');
+      c.setTransform(k, 0, 0, k, 0, -top * k);
+      drawBlocks(c, 0, base, maxH, fill, edge, style, span, span);
+      cache.set(key, img);
+    }
+    ctx.fillStyle = fill;
+    ctx.fillRect(0, base, W, Math.max(0, ctx.canvas.height / k - base));
+    for (let rep = -1; rep < Math.ceil(W / span) + 1; rep++) {
+      const ox = rep * span - scroll;
+      if (ox > W || ox + span < 0) continue;
+      ctx.drawImage(img, ox, top, span, img.height / k);
+    }
+    return;
+  }
+  for (let rep = -1; rep < Math.ceil(W / span) + 1; rep++) drawBlocks(ctx, rep * span - scroll, base, maxH, fill, edge, style, W, span);
+}
+
+function drawBlocks(ctx, ox, base, maxH, fill, edge, style, W) {
   ctx.fillStyle = fill;
   ctx.strokeStyle = edge;
   ctx.lineWidth = 1;
-  for (let rep = -1; rep < Math.ceil(W / span) + 1; rep++) {
-    const ox = rep * span - scroll;
-    for (const b of SKY.blocks) {
-      const x = ox + b.x;
-      if (x > W || x + b.w < 0) continue;
-      const h = b.h * maxH;
-      ctx.fillRect(x, base - h, b.w, h + 400);
-      ctx.strokeRect(x + 0.5, base - h + 0.5, b.w - 1, h);
-      if (style === 'factory' && b.r > 0.55) {
-        // Cheminée et voyant clignotant
-        const cx = x + b.w * 0.7;
-        ctx.fillRect(cx, base - h - maxH * 0.35, 8, maxH * 0.35);
-        ctx.strokeRect(cx + 0.5, base - h - maxH * 0.35 + 0.5, 7, maxH * 0.35);
-      }
+  for (const b of SKY.blocks) {
+    const x = ox + b.x;
+    if (x > W || x + b.w < 0) continue;
+    const h = b.h * maxH;
+    ctx.fillRect(x, base - h, b.w, h + 400);
+    ctx.strokeRect(x + 0.5, base - h + 0.5, b.w - 1, h);
+    if (style === 'factory' && b.r > 0.55) {
+      const cx = x + b.w * 0.7;
+      ctx.fillRect(cx, base - h - maxH * 0.35, 8, maxH * 0.35);
+      ctx.strokeRect(cx + 0.5, base - h - maxH * 0.35 + 0.5, 7, maxH * 0.35);
     }
   }
 }
@@ -74,6 +105,7 @@ function sun(ctx, W, H, th, time, scale = 1, y = 0.62) {
 /** Dessine le décor `kind` avec l'opacité `alpha`. */
 export function drawDeco(ctx, kind, alpha, W, H, cam, th, time) {
   if (alpha <= 0.01) return;
+  cacheable = !(th.blend > 0);
   ctx.save();
   ctx.globalAlpha = alpha;
   switch (kind) {

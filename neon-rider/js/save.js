@@ -90,6 +90,26 @@ export class SaveManager {
     this.listeners.push(fn);
   }
 
+  /** Code de sauvegarde portable (copier sur un autre appareil). */
+  exportCode() {
+    const json = JSON.stringify(this.data);
+    return 'NR1.' + btoa(unescape(encodeURIComponent(json)));
+  }
+
+  importCode(code) {
+    try {
+      const raw = String(code || '').trim();
+      if (!raw.startsWith('NR1.')) return false;
+      const obj = JSON.parse(decodeURIComponent(escape(atob(raw.slice(4)))));
+      if (!obj || typeof obj !== 'object' || obj.v !== 1 || typeof obj.coins !== 'number') return false;
+      this.data = fill(obj, defaultProfile());
+      this.save();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   reset() {
     const settings = this.data.settings;
     this.data = defaultProfile();
