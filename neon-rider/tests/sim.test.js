@@ -15,8 +15,11 @@ const check = (cond, msg) => {
 
 /** Fait rouler une moto `seconds` secondes ; policy(bike,t) renvoie la commande de rotation. */
 function ride(seed, seconds, policy = () => 0) {
+  let trackRef = null;
   const world = new PhysicsWorld();
   const track = new Track(world, seed);
+  trackRef = track;
+  ride.track = track;
   const bike = new Bike(BASE_BIKE);
   bike.reset(0, 0.9);
   const stats = { minClear: Infinity, maxSpeed: 0, fell: false, bodyHits: 0, lands: 0, takeoffs: 0, maxAir: 0, flipsDone: 0, badLands: 0, t: 0 };
@@ -39,6 +42,10 @@ function ride(seed, seconds, policy = () => 0) {
     stats.maxSpeed = Math.max(stats.maxSpeed, bike.speed);
     if (!Number.isFinite(bike.x + bike.y + bike.a)) { stats.fell = true; stats.nan = true; break; }
     if (bike.y < track.killY(bike.x)) { stats.fell = true; break; }
+    if (i % 1200 === 0) {
+      if (stats.lastX != null && bike.x - stats.lastX < 5) { stats.fell = true; stats.stuck = true; break; }
+      stats.lastX = bike.x;
+    }
     stats.t = t;
   }
   stats.distance = bike.x;
@@ -62,8 +69,64 @@ console.log('Étape 1-2 — physique et circuit');
 }
 for (const seed of [1, 7, 42, 1234, 99]) {
   const s = ride(seed, 90);
-  check(!s.fell && !s.nan, `graine ${seed} : 90 s sans tomber ni diverger (${s.distance.toFixed(0)} m, ${s.takeoffs} décollages)`);
+  check(!s.fell && !s.nan, `graine ${seed} : 90 s sans tomber, bloquer ni diverger (${s.distance.toFixed(0)} m, ${s.takeoffs} décollages)`);
   check(s.maxSpeed < 40, `graine ${seed} : vitesse plausible (max ${s.maxSpeed.toFixed(1)} m/s)`);
+}
+
+console.log('Étape 3 — sauts et rotations');
+{
+  // Rotation progressive : la vitesse angulaire monte puis se conserve partiellement.
+  const world = new PhysicsWorld();
+  const bike = new Bike(BASE_BIKE);
+  bike.reset(0, 50);
+  bike.step(PHYS.dt, world, { spin: 1, target: 0 });
+  const w1 = bike.w;
+  for (let i = 0; i < 60; i++) bike.step(PHYS.dt, world, { spin: 1, target: 0 });
+  check(w1 > 0 && w1 < 0.5, `la rotation ne démarre pas instantanément (${w1.toFixed(2)} rad/s après 1 pas)`);
+  check(bike.w > 5, `elle accélère progressivement (${bike.w.toFixed(2)} rad/s après 0,25 s)`);
+  const wHeld = bike.w;
+  for (let i = 0; i < 120; i++) bike.step(PHYS.dt, world, { spin: 0, target: 0 });
+  check(bike.w > wHeld * 0.4 && bike.w < wHeld, `au relâchement, une partie de l'élan est conservée (${bike.w.toFixed(2)} rad/s)`);
+}
+{
+  // Pilote automatique : backflip si le saut est assez haut, puis remise à plat pour la réception.
+  const groundAngle = (track, x) => {
+    const a = track.surfaceY(x - 0.8);
+    const b = track.surfaceY(x + 0.8);
+    return a == null || b == null ? 0 : Math.atan2(b - a, 1.6);
+  };
+  let totalFlips = 0;
+  let totalLands = 0;
+  let totalBad = 0;
+  for (const seed of [3, 8, 21, 77, 500]) {
+    let plan = false;
+    const s = ride(seed, 120, (bike) => {
+      const track = ride.track;
+      if (!bike.airborne) { plan = false; return 0; }
+      // Temps de vol restant : on prolonge la trajectoire balistique jusqu'à la piste.
+      let timeLeft = 3;
+      for (let t = 0; t < 3; t += 0.02) {
+        const x = bike.x + bike.vx * t;
+        const y = bike.y + bike.vy * t - 11 * t * t;
+        const gy = track.surfaceY(x);
+        if (gy != null && y < gy + 0.8) { timeLeft = t; break; }
+      }
+      const rot = bike.airRotation;
+      if (rot < 0.1 && bike.airTime < 0.2 && timeLeft > 1.0) plan = true;
+      // On arrête de tourner en tenant compte de la distance de freinage angulaire.
+      const brake = (bike.w * bike.w) / (2 * BASE_BIKE.airSpinAccel) + 0.25;
+      if (plan && rot < Math.PI * 2 - brake) return 1;
+      const target = groundAngle(track, bike.x + bike.vx * Math.min(timeLeft, 0.4));
+      const err = Math.atan2(Math.sin(bike.a - target), Math.cos(bike.a - target));
+      return Math.max(-1, Math.min(1, -err * 2.5 - bike.w * 0.35));
+    });
+    totalFlips += s.flipsDone;
+    totalLands += s.lands;
+    totalBad += s.badLands;
+    check(!s.fell, `graine ${seed} : pilote auto, aucun saut infranchissable (${s.distance.toFixed(0)} m, vol max ${s.maxAir.toFixed(2)} s)`);
+  }
+  check(totalFlips >= 5, `des flips complets sont réalisables (${totalFlips} réussis)`);
+  check(totalBad <= totalLands * 0.1, `les réceptions sont propres (${totalBad} mauvaises sur ${totalLands})`);
 }
 
 if (failures) { console.error(`\n${failures} échec(s)`); process.exit(1); }

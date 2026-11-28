@@ -41,6 +41,8 @@ export class Bike {
     this.bodyHit = null;    // partie du châssis qui a touché le sol pendant ce pas
     this.events = [];       // événements consommés par le GameManager (takeoff, land, bodyhit)
     this.lastLand = null;
+    this.boostTime = 0;     // > 0 : la bande d'accélération agit encore
+    this.boostMul = 1;
   }
 
   get airborne() {
@@ -70,6 +72,9 @@ export class Bike {
     let tq = 0;
     let anyContact = false;
     let driveUse = 0;
+    // Bande d'accélération : la vitesse visée est multipliée tant que l'effet dure.
+    this.boostTime = Math.max(0, this.boostTime - dt);
+    const target = ctrl.target * (this.boostTime > 0 ? this.boostMul : 1);
 
     // ---- Roues : suspension + traction
     for (const wh of this.wheels) {
@@ -84,6 +89,10 @@ export class Bike {
         wh.nx = nx;
         wh.ny = ny;
         wh.solid = tmp.solid;
+        if (tmp.solid.boost) {
+          this.boostTime = 0.9;
+          this.boostMul = tmp.solid.boost;
+        }
         const vpx = this.vx - this.w * ry;
         const vpy = this.vy + this.w * rx;
         const vn = vpx * nx + vpy * ny;
@@ -97,7 +106,7 @@ export class Bike {
         const vt = vpx * tx + vpy * ty;
         let Ft;
         if (wh.drive) {
-          Ft = clamp(d.driveGain * (ctrl.target - vt), -d.brake, d.driveAccel) * m;
+          Ft = clamp(d.driveGain * (target - vt), -d.brake, d.driveAccel) * m;
           driveUse = Math.max(driveUse, Ft / (d.driveAccel * m));
         } else {
           Ft = -0.05 * vt * m; // résistance au roulement de la roue avant

@@ -29,10 +29,10 @@ export const BASE_BIKE = {
   grip: 1.7,          // adhérence (coefficient de frottement)
   driveAccel: 26,     // accélération max du moteur
   driveGain: 5,       // réactivité du régulateur de vitesse
-  brake: 8,
+  brake: 14,
   tractionLever: 0.25, // part du couple de traction transmise au châssis (cabrage)
-  airSpinMax: 7.5,    // vitesse de rotation max en l'air (rad/s)
-  airSpinAccel: 26,   // montée progressive de la rotation
+  airSpinMax: 9,      // vitesse de rotation max en l'air (rad/s)
+  airSpinAccel: 34,   // montée progressive de la rotation
   airSpinDrag: 1.2,   // conservation de la rotation quand on relâche
   groundLean: 7,      // couple de cabrage au sol
   // Points du châssis/pilote qui ne doivent pas toucher le sol (repère local).

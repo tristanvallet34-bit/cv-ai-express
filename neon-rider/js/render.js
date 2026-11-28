@@ -146,7 +146,7 @@ export class Renderer {
     const px = 1 / this.ppm;
     for (const s of track.solids) {
       if (s.maxX < x0 || s.minX > x1) continue;
-      const hue = s.kind === 'landing' ? '255,43,214' : '34,232,255';
+      const hue = s.boost ? '255,150,40' : s.kind === 'landing' ? '255,43,214' : '34,232,255';
       if (this.quality > 0) {
         ctx.strokeStyle = `rgba(${hue},${0.07 * pulse})`;
         ctx.lineWidth = 16 * px;
@@ -164,8 +164,26 @@ export class Renderer {
       ctx.strokeStyle = `rgba(${hue},0.28)`;
       ctx.lineWidth = 1.5 * px;
       ctx.stroke(s.edgePath);
+      if (s.boost) this.boostChevrons(s);
     }
     ctx.restore();
+  }
+
+  /** Chevrons animés qui défilent sur une bande d'accélération. */
+  boostChevrons(s) {
+    const { ctx } = this;
+    const y = s.top[0].y;
+    const phase = (this.time * 3) % 1;
+    ctx.lineWidth = 3 / this.ppm;
+    for (let x = s.minX + 1 + phase * 1.6; x < s.maxX - 0.6; x += 1.6) {
+      const a = 0.35 + 0.65 * ((x - s.minX) / (s.maxX - s.minX));
+      ctx.strokeStyle = `rgba(255,170,60,${a})`;
+      ctx.beginPath();
+      ctx.moveTo(x - 0.35, y - 0.25);
+      ctx.lineTo(x, y - 0.55);
+      ctx.lineTo(x - 0.35, y - 0.85);
+      ctx.stroke();
+    }
   }
 
   // ------------------------------------------------------------------ moto
@@ -303,6 +321,46 @@ export class Renderer {
     ctx.font = `500 ${Math.round(clamp(W * 0.014, 11, 14))}px ${FONT}`;
     ctx.fillStyle = 'rgba(160,200,255,0.75)';
     ctx.fillText(`${Math.round(game.bike.speed * 3.6)} km/h`, W / 2, 48);
+    const b = game.bike;
+    if (b.airborne && Math.abs(b.airRotation) > 0.5) {
+      const deg = Math.round(Math.abs(b.airRotation) * 180 / Math.PI / 10) * 10;
+      ctx.font = `700 ${Math.round(clamp(W * 0.022, 14, 22))}px ${FONT}`;
+      ctx.fillStyle = b.airRotation > 0 ? '#22e8ff' : '#ff2bd6';
+      ctx.fillText(`${b.airRotation > 0 ? '↺' : '↻'} ${deg}°`, W / 2, 70);
+    }
+  }
+
+  /** Repères discrets des deux zones tactiles, qui s'allument à l'appui. */
+  touchZones(input) {
+    const { ctx, W, H } = this;
+    this.screenTransform();
+    const { left, right } = input.zones();
+    const r = clamp(H * 0.075, 22, 40);
+    const y = H - r - 18;
+    const draw = (x, on, dir) => {
+      ctx.globalAlpha = on ? 0.95 : 0.28;
+      ctx.strokeStyle = on ? '#ffffff' : '#22e8ff';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      ctx.stroke();
+      // Flèche circulaire : sens de rotation commandé
+      ctx.beginPath();
+      const a0 = dir > 0 ? 0.6 : Math.PI - 0.6;
+      const a1 = dir > 0 ? 0.6 + 4.4 : Math.PI - 0.6 - 4.4;
+      ctx.arc(x, y, r * 0.5, -a0, -a1, dir > 0);
+      ctx.stroke();
+      const ex = x + Math.cos(-a1) * r * 0.5;
+      const ey = y + Math.sin(-a1) * r * 0.5;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 3.5, 0, TAU);
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.fill();
+    };
+    const spinL = input.oneButton ? 1 : input.invert ? -1 : 1;
+    draw(18 + r, left, spinL);
+    if (!input.oneButton) draw(W - 18 - r, right, -spinL);
+    ctx.globalAlpha = 1;
   }
 
   title(game) {

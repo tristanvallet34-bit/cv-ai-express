@@ -14,6 +14,7 @@ import { mulberry32, clamp, DEG } from './util.js';
 
 const STEP = 0.5;        // espacement des points de la surface (m)
 const THICK = 1.1;       // épaisseur visuelle/physique des plateformes
+export const BOOST = 1.45; // multiplicateur de vitesse des bandes d'accélération
 
 export class Track {
   constructor(world, seed = 1) {
@@ -126,6 +127,58 @@ export class Track {
     return this.flat(10 + this.rng() * 6, 'landing');
   }
 
+  /**
+   * Tremplin + vide + pente de réception.
+   * Les grands sauts sont précédés d'une bande d'accélération (boost) qui élève la vitesse.
+   * La trajectoire balistique au décollage est calculée avec la vitesse attendue :
+   * la réception commence avant le point de chute nominal et se prolonge bien après,
+   * si bien qu'un saut est toujours franchissable sans action particulière.
+   * size ∈ [0,1] : 0 = petit saut technique, 1 = grand saut aérien (temps de vol > 1,3 s).
+   */
+  kicker(size) {
+    const r = this.rng;
+    const g = PHYS.gravity;
+    const L = 5 + size * 5;
+    const ang = (18 + size * 17) * DEG;
+    const k = Math.tan(ang) / (2 * L);
+    const boosted = size > 0.45;
+    if (boosted) this.flat(14, 'boost').boost = BOOST;
+    else this.flat(4, 'runup');
+    this.addSolid(this.shape(L, (u) => k * (u * L) * (u * L)), 'kicker', false);
+    const lx = this.x;
+    const ly = this.y;
+    // 0.86 : perte de vitesse dans la montée du tremplin
+    const v = this.speedAt(lx) * (boosted ? BOOST : 1) * 0.86;
+    const vx = v * Math.cos(ang);
+    const vy = v * Math.sin(ang);
+    const D = 0.8 + size * 9 + r() * 2 * size; // dénivelé entre le bord et la réception
+    const tLand = (vy + Math.sqrt(vy * vy + 2 * g * D)) / g;
+    const R = vx * tLand;
+    const xs = lx + Math.max(3.5, R * 0.55);
+    const ts = (xs - lx) / vx;
+    const yTraj = ly + vy * ts - 0.5 * g * ts * ts;
+    const ye = ly - D;
+    let ys = Math.min(yTraj - 1.3, ly + 0.4);
+    ys = Math.max(ys, ye + 0.6);
+    const xe = Math.max(lx + R * 1.12, xs + 4);
+    const run = xe - xs;
+    const m = (ye - ys) / run;      // pente de réception (descendante)
+    const E = 9;                    // raccord progressif vers le plat
+    this.x = xs;
+    this.y = ys;
+    this.joinNext = false;
+    const solid = this.addSolid(this.shape(run + E, (u) => {
+      const x = u * (run + E);
+      if (x <= run) return m * x;
+      const e = x - run;
+      return m * run + m * e - (m * e * e) / (2 * E);
+    }), 'landing', true);
+    solid.jump = { lx, ly, size, boosted, airTime: tLand };
+    // Zone de dégagement : le temps de retrouver la vitesse de croisière.
+    if (boosted) this.flat(10 + size * 10, 'runout');
+    return solid;
+  }
+
   // ------------------------------------------------------------------ génération
 
   /** Catalogue des morceaux : poids selon la difficulté et fonction de construction. */
@@ -138,6 +191,7 @@ export class Track {
       { kind: 'descent', w: 1.0, build: () => this.slope(16 + r() * 16, -(3 + r() * (4 + d * 6))) },
       { kind: 'climb', w: 0.7, build: () => this.slope(16 + r() * 14, 2 + r() * 3) },
       { kind: 'tabletop', w: 0.8 + d * 0.4, build: () => this.tabletop(1.6 + r() * (1 + d * 1.5), 8 + r() * 8) },
+      { kind: 'kicker', w: 1.2 + d * 0.8, build: () => this.kicker(clamp(0.2 + d * 0.5 + r() * 0.6, 0, 1)) },
       { kind: 'dropGap', w: 0.3 + d * 1.0, build: () => this.dropGap(3 + r() * (2 + d * 4), r() * d * 2) },
     ];
   }

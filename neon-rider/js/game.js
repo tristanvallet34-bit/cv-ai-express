@@ -10,10 +10,13 @@ import { Track } from './track.js';
 import { Bike } from './bike.js';
 import { Camera } from './camera.js';
 import { Renderer } from './render.js';
+import { Input } from './input.js';
 
 export class Game {
   constructor(canvas) {
     this.renderer = new Renderer(canvas);
+    this.input = new Input(canvas);
+    this.input.onPress = () => this.start();
     this.camera = new Camera();
     this.bike = new Bike(BASE_BIKE);
     this.state = 'ready';
@@ -41,7 +44,8 @@ export class Game {
 
   /** Commande envoyée à la moto à chaque pas de physique. */
   control() {
-    return { spin: 0, target: this.state === 'playing' ? cruiseSpeed(this.bike.x) : 0 };
+    const playing = this.state === 'playing';
+    return { spin: playing ? this.input.spin : 0, target: playing ? cruiseSpeed(this.bike.x) : 0 };
   }
 
   update(dt) {
@@ -77,6 +81,7 @@ export class Game {
     r.track(this.track, this.camera);
     r.bike(this.bike);
     r.hud(this);
+    if (this.state === 'playing') r.touchZones(this.input);
     if (this.state === 'ready') r.title(this);
   }
 
