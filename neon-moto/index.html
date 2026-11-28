@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#05010f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Neon Moto : une moto, une seule touche, des saltos dans un monde de néon.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>Neon Moto</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<!-- ============ HUD ============ -->
+<div id="hud" hidden>
+  <div class="hud-bar">
+    <div class="hud-left">
+      <div id="hudGems" class="chip"><svg viewBox="0 0 20 20"><path d="M10 1l7 9-7 9-7-9z"/></svg><b>0</b></div>
+      <div id="hudDist" class="chip" hidden><b>0</b> m</div>
+    </div>
+    <div class="hud-mid">
+      <div id="hudScore">0</div>
+      <div id="hudMult">×1</div>
+    </div>
+    <div class="hud-right">
+      <button id="pauseBtn" class="icon-btn" aria-label="Pause"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
+    </div>
+  </div>
+  <div id="hudProg"><i></i><b></b></div>
+  <div id="hudLevel"></div>
+  <div id="readyMsg" class="pulse-msg"><span class="kbd-only">MAINTENEZ ESPACE</span><span class="touch-only">MAINTENEZ L’ÉCRAN</span><small>pour démarrer</small></div>
+  <div id="retryMsg" class="pulse-msg" hidden><span class="kbd-only">ESPACE</span><span class="touch-only">TOUCHEZ</span><small>pour repartir du checkpoint</small></div>
+</div>
+
+<!-- ============ ÉCRANS ============ -->
+<section id="scrTitle" class="screen">
+  <div class="title-wrap">
+    <svg id="logo" viewBox="0 0 900 300" aria-label="Neon Moto">
+      <defs>
+        <linearGradient id="lg1" x1="0" x2="1"><stop offset="0" stop-color="#00f0ff"/><stop offset="1" stop-color="#ff2bd6"/></linearGradient>
+      </defs>
+      <text x="450" y="130" class="logo-t l1">NEON</text>
+      <text x="450" y="255" class="logo-t l2">MOTO</text>
+      <path class="logo-line" d="M90 285 H810"/>
+    </svg>
+    <p class="tagline">Une touche. Des saltos. Que du néon.</p>
+    <div class="menu">
+      <button class="btn big primary" data-act="play">JOUER</button>
+      <button class="btn big" data-act="infinite">MODE INFINI <small id="infBest"></small></button>
+      <div class="row">
+        <button class="btn" data-act="garage">GARAGE</button>
+        <button class="btn" data-act="settings">RÉGLAGES</button>
+      </div>
+    </div>
+    <p class="hint-line"><span class="kbd-only">Espace / clic : accélérer &amp; salto · Échap : pause</span><span class="touch-only">Maintenez l’écran : accélérer &amp; salto</span></p>
+  </div>
+</section>
+
+<section id="scrWorlds" class="screen">
+  <header class="scr-head"><button class="icon-btn back" data-act="back" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>MONDES</h2><div class="star-total"><span class="star">★</span><b id="starTotal">0</b>/72</div></header>
+  <div id="worldList" class="world-list"></div>
+</section>
+
+<section id="scrLevels" class="screen">
+  <header class="scr-head"><button class="icon-btn back" data-act="back" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="lvTitle">NIVEAUX</h2><div></div></header>
+  <div id="levelGrid" class="level-grid"></div>
+</section>
+
+<section id="scrGarage" class="screen">
+  <header class="scr-head"><button class="icon-btn back" data-act="back" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>GARAGE</h2><div class="star-total"><span class="star">★</span><b id="starTotal2">0</b></div></header>
+  <div class="garage">
+    <button class="icon-btn arrow" data-act="prevBike" aria-label="Moto précédente"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div class="garage-mid">
+      <canvas id="bikePrev" width="520" height="300"></canvas>
+      <h3 id="bikeName">VOLT</h3>
+      <p id="bikeType">Sportive</p>
+      <div class="stats">
+        <div><span>Vitesse</span><i><b id="stSpeed"></b></i></div>
+        <div><span>Accélération</span><i><b id="stAccel"></b></i></div>
+        <div><span>Rotation</span><i><b id="stSpin"></b></i></div>
+      </div>
+      <button class="btn primary" id="bikeSelect" data-act="selectBike">CHOISIR</button>
+    </div>
+    <button class="icon-btn arrow" data-act="nextBike" aria-label="Moto suivante"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+  </div>
+</section>
+
+<section id="scrSettings" class="screen">
+  <header class="scr-head"><button class="icon-btn back" data-act="back" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>RÉGLAGES</h2><div></div></header>
+  <div class="panel settings">
+    <label class="toggle"><span>Musique</span><input type="checkbox" id="setMusic"><i></i></label>
+    <label class="toggle"><span>Effets sonores</span><input type="checkbox" id="setSfx"><i></i></label>
+    <label class="toggle"><span>Tremblements de caméra</span><input type="checkbox" id="setShake"><i></i></label>
+    <div class="seg"><span>Qualité graphique</span>
+      <div class="seg-btns" id="setQuality">
+        <button data-q="low">Économie</button><button data-q="auto">Auto</button><button data-q="high">Max</button>
+      </div>
+    </div>
+    <button class="btn danger" data-act="resetProgress">Effacer la progression</button>
+  </div>
+</section>
+
+<section id="scrPause" class="screen overlay">
+  <div class="panel center">
+    <h2>PAUSE</h2>
+    <button class="btn big primary" data-act="resume">REPRENDRE</button>
+    <button class="btn" data-act="restart">RECOMMENCER</button>
+    <button class="btn" data-act="quit">MENU</button>
+  </div>
+</section>
+
+<section id="scrResults" class="screen overlay">
+  <div class="panel center results">
+    <p class="res-kicker" id="resLevel">1-1</p>
+    <h2>NIVEAU TERMINÉ</h2>
+    <div class="res-stars">
+      <div class="rs"><span class="star">★</span><small>Arrivée</small></div>
+      <div class="rs"><span class="star">★</span><small id="resTarget">Score</small></div>
+      <div class="rs"><span class="star">★</span><small id="resGemsLbl">Gemmes</small></div>
+    </div>
+    <div class="res-score" id="resScore">0</div>
+    <p class="res-best" id="resBest"></p>
+    <div class="row">
+      <button class="btn" data-act="restart">REJOUER</button>
+      <button class="btn primary" data-act="next" id="btnNext">SUIVANT</button>
+    </div>
+    <button class="btn ghost" data-act="quit">MENU</button>
+  </div>
+</section>
+
+<section id="scrOver" class="screen overlay">
+  <div class="panel center results">
+    <p class="res-kicker">MODE INFINI</p>
+    <h2>FIN DE COURSE</h2>
+    <div class="res-score" id="overScore">0</div>
+    <p class="res-best" id="overDist"></p>
+    <p class="res-best" id="overBest"></p>
+    <div class="row">
+      <button class="btn primary" data-act="restart">REJOUER</button>
+      <button class="btn" data-act="quit">MENU</button>
+    </div>
+  </div>
+</section>
+
+<div id="toast" hidden></div>
+
+<script src="js/util.js"></script>
+<script src="js/track.js"></script>
+<script src="js/physics.js"></script>
+<script src="js/levels.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/render.js"></script>
+<script src="js/game.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

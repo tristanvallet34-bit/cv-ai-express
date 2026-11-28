@@ -77,3 +77,5 @@ prisma/schema.prisma
 ```
 
 Note : `battle-royale/` et `CV-IA-Express.zip` sont d'anciens fichiers du dépôt, non utilisés par le site.
+
+`neon-moto/` contient le jeu **Neon Moto** (jeu web autonome, indépendant du site) : voir `neon-moto/README.md`.

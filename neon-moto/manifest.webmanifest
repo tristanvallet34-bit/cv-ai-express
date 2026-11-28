@@ -1,0 +1,11 @@
+{
+  "name": "Neon Moto",
+  "short_name": "Neon Moto",
+  "description": "Une moto, une seule touche, des saltos dans un monde de néon.",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#05010f",
+  "theme_color": "#05010f",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
