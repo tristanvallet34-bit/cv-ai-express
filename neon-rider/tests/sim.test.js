@@ -42,6 +42,7 @@ function ride(seed, seconds, policy = () => 0) {
     stats.maxSpeed = Math.max(stats.maxSpeed, bike.speed);
     if (!Number.isFinite(bike.x + bike.y + bike.a)) { stats.fell = true; stats.nan = true; break; }
     if (bike.y < track.killY(bike.x)) { stats.fell = true; break; }
+    if (bike.crash) { stats.crashed = bike.crash.cause; stats.crashX = bike.x; break; }
     if (i % 1200 === 0) {
       if (stats.lastX != null && bike.x - stats.lastX < 5) { stats.fell = true; stats.stuck = true; break; }
       stats.lastX = bike.x;
@@ -69,7 +70,9 @@ console.log('Étape 1-2 — physique et circuit');
 }
 for (const seed of [1, 7, 42, 1234, 99]) {
   const s = ride(seed, 90);
-  check(!s.fell && !s.nan, `graine ${seed} : 90 s sans tomber, bloquer ni diverger (${s.distance.toFixed(0)} m, ${s.takeoffs} décollages)`);
+  const ok = !s.nan && !s.stuck && (!s.fell || s.crashed) && (s.crashed || s.distance > 1000);
+  check(ok, `graine ${seed} : sans commande, la moto roule sans bloquer ni diverger (${s.distance.toFixed(0)} m${s.crashed ? ', crash : ' + s.crashed : ''})`);
+  check(!s.crashed || s.crashX > 250, `graine ${seed} : pas de crash inévitable dans la zone de démarrage`);
   check(s.maxSpeed < 40, `graine ${seed} : vitesse plausible (max ${s.maxSpeed.toFixed(1)} m/s)`);
 }
 
@@ -123,10 +126,36 @@ console.log('Étape 3 — sauts et rotations');
     totalFlips += s.flipsDone;
     totalLands += s.lands;
     totalBad += s.badLands;
-    check(!s.fell, `graine ${seed} : pilote auto, aucun saut infranchissable (${s.distance.toFixed(0)} m, vol max ${s.maxAir.toFixed(2)} s)`);
+    check(!s.fell && !s.crashed, `graine ${seed} : pilote auto, aucun crash ni saut infranchissable (${s.distance.toFixed(0)} m, vol max ${s.maxAir.toFixed(2)} s)`);
   }
   check(totalFlips >= 5, `des flips complets sont réalisables (${totalFlips} réussis)`);
   check(totalBad <= totalLands * 0.1, `les réceptions sont propres (${totalBad} mauvaises sur ${totalLands})`);
+}
+
+console.log('Étape 4 — collisions et crashs');
+{
+  const flatWorld = () => {
+    const w = new PhysicsWorld();
+    w.addSolid({ poly: [{ x: -50, y: 0 }, { x: 500, y: 0 }, { x: 500, y: -1 }, { x: -50, y: -1 }] });
+    return w;
+  };
+  const drop = (angle, height, spin = 0) => {
+    const world = flatWorld();
+    const bike = new Bike(BASE_BIKE);
+    bike.reset(0, height);
+    bike.a = angle;
+    bike.vx = 8;
+    for (let i = 0; i < 240 * 3 && !bike.crash; i++) bike.step(PHYS.dt, world, { spin, target: 10 });
+    return bike;
+  };
+  check(drop(Math.PI, 4).crash?.cause === 'head', 'à l\'envers : le casque touche, crash');
+  check(drop(0.15, 3).crash === null, 'réception presque à plat : pas de crash');
+  check(drop(-0.5, 3).crash === null, 'réception nez légèrement en bas (~30°) : pas de crash');
+  const steep = drop(-1.45, 3);
+  check(steep.crash !== null, `réception trop inclinée (~83°) : crash (${steep.crash?.cause})`);
+  const s = ride(5, 60, (bike) => (bike.airborne ? 1 : 0)); // tourne sans jamais s'arrêter
+  check(!!s.crashed, `rotation non maîtrisée : la moto finit par crasher (${s.crashed})`);
+  check(!s.stuck, 'la moto ne reste jamais coincée sans crash');
 }
 
 if (failures) { console.error(`\n${failures} échec(s)`); process.exit(1); }

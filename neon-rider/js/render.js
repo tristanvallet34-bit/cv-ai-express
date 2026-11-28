@@ -321,8 +321,14 @@ export class Renderer {
     ctx.font = `500 ${Math.round(clamp(W * 0.014, 11, 14))}px ${FONT}`;
     ctx.fillStyle = 'rgba(160,200,255,0.75)';
     ctx.fillText(`${Math.round(game.bike.speed * 3.6)} km/h`, W / 2, 48);
+    if (game.best > 0) {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(255,43,214,0.8)';
+      ctx.fillText(`RECORD ${game.best} m`, W - 16, 16);
+      ctx.textAlign = 'center';
+    }
     const b = game.bike;
-    if (b.airborne && Math.abs(b.airRotation) > 0.5) {
+    if (game.state === 'playing' && b.airborne && Math.abs(b.airRotation) > 0.5) {
       const deg = Math.round(Math.abs(b.airRotation) * 180 / Math.PI / 10) * 10;
       ctx.font = `700 ${Math.round(clamp(W * 0.022, 14, 22))}px ${FONT}`;
       ctx.fillStyle = b.airRotation > 0 ? '#22e8ff' : '#ff2bd6';
@@ -360,6 +366,45 @@ export class Renderer {
     const spinL = input.oneButton ? 1 : input.invert ? -1 : 1;
     draw(18 + r, left, spinL);
     if (!input.oneButton) draw(W - 18 - r, right, -spinL);
+    ctx.globalAlpha = 1;
+  }
+
+  /** Écran de crash provisoire (l'écran de fin complet arrive avec les menus, étape 7). */
+  crashScreen(game, canReplay) {
+    const { ctx, W, H } = this;
+    this.screenTransform();
+    const t = clamp(game.crashTime / 0.35, 0, 1);
+    const ease = 1 - Math.pow(1 - t, 3);
+    ctx.fillStyle = `rgba(5,1,15,${0.55 * ease})`;
+    ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const size = Math.round(clamp(W * 0.07, 30, 72));
+    ctx.save();
+    ctx.translate(W / 2, H * 0.3);
+    ctx.scale(1.6 - 0.6 * ease, 1.6 - 0.6 * ease);
+    ctx.globalAlpha = ease;
+    ctx.font = `900 ${size}px ${FONT}`;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = 'rgba(255,60,60,0.7)';
+    ctx.fillText('CRASH', 3, 2);
+    ctx.fillStyle = 'rgba(255,170,60,0.95)';
+    ctx.fillText('CRASH', 0, 0);
+    ctx.restore();
+    const t2 = clamp((game.crashTime - 0.2) / 0.3, 0, 1);
+    ctx.globalAlpha = t2;
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `700 ${Math.round(size * 0.42)}px ${FONT}`;
+    ctx.fillText(`${Math.floor(game.distance)} m`, W / 2, H * 0.5);
+    ctx.font = `500 ${Math.round(size * 0.22)}px ${FONT}`;
+    ctx.fillStyle = game.newRecord ? '#22e8ff' : 'rgba(200,200,255,0.75)';
+    ctx.fillText(game.newRecord ? 'NOUVEAU RECORD !' : `RECORD ${game.best} m`, W / 2, H * 0.6);
+    if (canReplay) {
+      ctx.globalAlpha = 0.55 + 0.45 * Math.sin(this.time * 5);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `600 ${Math.round(size * 0.24)}px ${FONT}`;
+      ctx.fillText('TOUCHEZ POUR REJOUER', W / 2, H * 0.8);
+    }
     ctx.globalAlpha = 1;
   }
 

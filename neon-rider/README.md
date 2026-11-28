@@ -1,0 +1,57 @@
+# NEON RIDER ⚡🏍️
+
+Jeu mobile arcade de moto en 2D, style néon et motion design.
+100 % web (HTML5 + Canvas 2D, modules ES), sans dépendance ni fichier image ou son externe.
+Jouable sur téléphone (tactile, paysage) et au clavier.
+
+## Lancer le jeu
+```bash
+cd neon-rider && python3 -m http.server 8000
+# puis http://localhost:8000 (ou l'IP de l'ordinateur depuis le téléphone, même Wi-Fi)
+```
+Sur téléphone : menu du navigateur → « Ajouter à l'écran d'accueil » pour l'avoir en plein écran.
+
+## Commandes
+| Action | Tactile | Clavier |
+|---|---|---|
+| Rotation arrière (nez vers le haut) | moitié gauche de l'écran | ← / A / Q |
+| Rotation avant (nez vers le bas) | moitié droite de l'écran | → / D |
+| Démarrer / rejouer | toucher l'écran | n'importe quelle touche |
+
+La moto avance toute seule. En l'air, on pilote la rotation ; au sol, la commande fait cabrer ou plonger.
+Options déjà prêtes dans `Input` (branchées au menu Paramètres à l'étape 7) : inversion des zones, mode un seul bouton.
+
+## Feuille de route
+- [x] **1. Moto et physique** : corps rigide sur deux roues à suspension, roue motrice régulée, adhérence, inertie
+- [x] **2. Circuit jouable** : génération procédurale par morceaux (plats, pentes, bosses, rouleaux, tables, vides)
+- [x] **3. Sauts et rotations** : tremplins calculés sur la trajectoire balistique, bandes d'accélération, rotation progressive
+- [x] **4. Collisions et crashs** : casque au sol, réception trop inclinée, impact violent, chute dans le vide ; explosion en fragments, ralenti, rejouer immédiat
+- [ ] 5. Score et figures
+- [ ] 6. Motion design
+- [ ] 7. Menus
+- [ ] 8. Motos et progression
+- [ ] 9. Missions et récompenses
+- [ ] 10. Optimisation mobile
+
+## Architecture
+| Fichier | Module | Rôle |
+|---|---|---|
+| `js/config.js` | — | Réglages de gameplay (gravité, moto, vitesse de croisière) |
+| `js/physics.js` | PhysicsManager | Monde de collision des plateformes, requêtes par seaux en O(1) |
+| `js/bike.js` | BikeController | Corps rigide, suspension, traction, rotation, détection de réception et de crash |
+| `js/track.js` | TrackManager | Génération du circuit à la volée, difficulté progressive, vides franchissables |
+| `js/camera.js` | CameraController | Suivi latéral lissé, anticipation, dézoom en vitesse et en vol |
+| `js/input.js` | InputManager | Zones tactiles multi-doigts, clavier, inversion, mode un bouton |
+| `js/effects.js` | EffectManager | Étincelles, fragments de crash, ondes de choc (pools) |
+| `js/render.js` | Renderer / UI | Décor néon en parallaxe, piste lumineuse, moto, HUD, écrans |
+| `js/game.js` | GameManager | Boucle à pas fixe (240 Hz), états de jeu, record |
+
+Physique : unités en mètres et secondes, axe Y vers le haut, pas fixe de 1/240 s.
+
+## Tests
+```bash
+cd neon-rider && npm test
+```
+Simulations sans navigateur : stabilité sur du plat, parcours de plusieurs circuits générés,
+rotation progressive, pilote automatique qui enchaîne des flips sans crash (preuve que les sauts
+sont franchissables et les figures réalisables), et détection des crashs.

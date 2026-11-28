@@ -35,6 +35,8 @@ export const BASE_BIKE = {
   airSpinAccel: 34,   // montée progressive de la rotation
   airSpinDrag: 1.2,   // conservation de la rotation quand on relâche
   groundLean: 7,      // couple de cabrage au sol
+  maxLandAngle: 1.2,  // au-delà (~69°) la réception est ratée
+  crashImpact: 7,     // vitesse d'impact (m/s) du châssis qui détruit la moto
   // Points du châssis/pilote qui ne doivent pas toucher le sol (repère local).
   body: [
     { x: -0.1, y: 1.0, r: 0.22, part: 'head' },

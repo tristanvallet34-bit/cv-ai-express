@@ -43,6 +43,8 @@ export class Bike {
     this.lastLand = null;
     this.boostTime = 0;     // > 0 : la bande d'accélération agit encore
     this.boostMul = 1;
+    this.bodyImpact = 0;    // vitesse d'impact du châssis contre le sol pendant ce pas
+    this.crash = null;      // { cause } une fois la moto détruite
   }
 
   get airborne() {
@@ -156,9 +158,13 @@ export class Bike {
 
     // ---- Châssis / pilote : contact rigide (et signal de choc pour la détection de crash)
     this.bodyHit = null;
+    this.bodyImpact = 0;
     for (const b of d.body) {
       const pen = this.resolvePoint(world, b.x, b.y, b.r, 0, 0.6);
-      if (pen > 0 && !this.bodyHit) this.bodyHit = b.part;
+      if (pen > 0) {
+        if (!this.bodyHit || b.part === 'head') this.bodyHit = b.part;
+        this.bodyImpact = Math.max(this.bodyImpact, -this.lastVn);
+      }
     }
 
     // ---- États sol / air
@@ -166,8 +172,9 @@ export class Bike {
     this.throttle = clamp(driveUse, 0, 1);
     if (anyContact) {
       if (this.airborne) {
-        this.lastLand = { airTime: this.airTime, rotation: this.airRotation, angle: this.landingAngle() };
+        this.lastLand = { airTime: this.airTime, rotation: this.airRotation, angle: this.landingAngle(), impact: -Math.min(0, this.vy) };
         this.events.push({ type: 'land', ...this.lastLand });
+        if (this.lastLand.angle > d.maxLandAngle) this.crash = { cause: 'landing' };
       }
       this.airTime = 0;
       this.groundTime += dt;
@@ -180,6 +187,12 @@ export class Bike {
       if (!was && this.airborne) this.events.push({ type: 'takeoff' });
     }
     this.grounded = anyContact;
+
+    // ---- Détection de crash
+    if (!this.crash) {
+      if (this.bodyHit === 'head') this.crash = { cause: 'head' };
+      else if (this.bodyImpact > d.crashImpact) this.crash = { cause: 'impact' };
+    }
   }
 
   /**
@@ -217,6 +230,7 @@ export class Bike {
     const vpx = this.vx - this.w * ry;
     const vpy = this.vy + this.w * rx;
     const vn = vpx * nx + vpy * ny;
+    this.lastVn = vn;
     if (pen > allow && vn < 0) {
       const rn = rx * ny - ry * nx;
       const jn = -vn / (1 / m + (rn * rn) / I);
