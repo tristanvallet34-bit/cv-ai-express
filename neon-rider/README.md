@@ -27,7 +27,7 @@ Options déjà prêtes dans `Input` (branchées au menu Paramètres à l'étape 
 - [x] **3. Sauts et rotations** : tremplins calculés sur la trajectoire balistique, bandes d'accélération, rotation progressive
 - [x] **4. Collisions et crashs** : casque au sol, réception trop inclinée, impact violent, chute dans le vide ; explosion en fragments, ralenti, rejouer immédiat
 - [x] **5. Score et figures** : flips (simple → quadruple), rotation inversée, BIG/INSANE AIR, GAP, réceptions PERFECT/CLEAN, combo multiplicateur (×10 max), score animé, record
-- [ ] 6. Motion design
+- [x] **6. Motion design** : 5 ambiances qui se fondent au fil des zones (Neon City, Sunset Circuit, Cyber Tunnel, Dark Void, Holographic Zone) avec bannière animée, soleil qui respire, formes géométriques flottantes, piliers suspendus, impulsions lumineuses sur la piste, traînée de la moto, lignes de vitesse, lueur de boost, flash et zoom sur les grosses figures, matérialisation holographique de la moto, transition en bandes au redémarrage
 - [ ] 7. Menus
 - [ ] 8. Motos et progression
 - [ ] 9. Missions et récompenses
@@ -43,6 +43,8 @@ Options déjà prêtes dans `Input` (branchées au menu Paramètres à l'étape 
 | `js/camera.js` | CameraController | Suivi latéral lissé, anticipation, dézoom en vitesse et en vol |
 | `js/input.js` | InputManager | Zones tactiles multi-doigts, clavier, inversion, mode un bouton |
 | `js/score.js` | ScoreManager | Détection des figures, points, combo, record |
+| `js/themes.js` | — | Palettes des ambiances et fondu entre zones |
+| `js/motion.js` | MotionFX | Lignes de vitesse, traînée, flash, bannières, transitions, apparition |
 | `js/effects.js` | EffectManager | Étincelles, fragments de crash, ondes de choc (pools) |
 | `js/render.js` | Renderer / UI | Décor néon en parallaxe, piste lumineuse, moto, HUD, écrans |
 | `js/game.js` | GameManager | Boucle à pas fixe (240 Hz), états de jeu, record |

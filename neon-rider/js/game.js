@@ -14,6 +14,8 @@ import { Renderer } from './render.js';
 import { Input } from './input.js';
 import { Effects } from './effects.js';
 import { Score } from './score.js';
+import { MotionFX } from './motion.js';
+import { themeAt } from './themes.js';
 
 const BEST_KEY = 'neonrider.best';          // meilleure distance
 const BEST_SCORE_KEY = 'neonrider.bestScore';
@@ -37,6 +39,9 @@ export class Game {
     this.best = loadNum(BEST_KEY);
     this.score = new Score(loadNum(BEST_SCORE_KEY));
     this.popups = [];   // textes animés au-dessus de la moto
+    this.motion = new MotionFX();
+    this.renderer.setTheme(themeAt(0));
+    this.zone = 0;
     this.newRecord = false;
     this.seed = (Math.random() * 1e9) | 0;
     this.newRun();
@@ -51,6 +56,8 @@ export class Game {
     this.effects.clear();
     this.score.reset();
     this.popups.length = 0;
+    this.motion.restart();
+    this.zone = 0;
     this.distance = 0;
     this.timeScale = 1;
     this.slowMo = 0;
@@ -61,8 +68,10 @@ export class Game {
 
   /** Tout nouvel appui : démarrer, ou rejouer après un crash. */
   press() {
-    if (this.state === 'ready') this.state = 'playing';
-    else if (this.state === 'crashed' && this.crashTime > REPLAY_DELAY) {
+    if (this.state === 'ready') {
+      this.state = 'playing';
+      this.motion.showBanner(themeAt(0).name, 'ZONE 1');
+    } else if (this.state === 'crashed' && this.crashTime > REPLAY_DELAY) {
       this.newRun();
       this.state = 'playing';
     }
@@ -107,6 +116,15 @@ export class Game {
     }
     this.updatePopups(dt);
 
+    // Ambiance : fondu des couleurs entre zones, bannière à l'entrée d'une nouvelle zone
+    const theme = themeAt(this.distance);
+    this.renderer.setTheme(theme);
+    if (theme.zone !== this.zone && this.state === 'playing') {
+      this.zone = theme.zone;
+      this.motion.showBanner(theme.name, `ZONE ${theme.zone + 1}`);
+    }
+    this.motion.update(sdt, bike, this.renderer.W, this.renderer.H, this.state !== 'crashed');
+
     this.camera.aspect = this.renderer.W / this.renderer.H;
     if (this.state !== 'crashed') this.camera.update(sdt, bike, this.groundBelow());
     else this.camera.shake = Math.max(0, this.camera.shake - dt * 2);
@@ -118,6 +136,11 @@ export class Game {
     for (const e of bike.events) {
       if (e.type === 'land' && !bike.crash && this.state === 'playing') {
         const res = this.score.land(e, this.track.difficulty(bike.x));
+        if (res.gained >= 250) {
+          // Figure spectaculaire : léger zoom et flash aux couleurs de la zone
+          this.camera.zoomPunch = Math.max(this.camera.zoomPunch, Math.min(1, res.gained / 600));
+          this.motion.punch(themeAt(this.distance).track, Math.min(0.3, res.gained / 2500));
+        }
         if (res.landing === 'perfect' && res.tricks.length) {
           fx.ring(bike.x, bike.y - 0.6, '#7dffb0', 3, 0.45);
           this.camera.zoomPunch = 1;
@@ -150,6 +173,7 @@ export class Game {
     this.slowMo = 0.45;
     this.camera.shake = 1;
     this.effects.explodeBike(this.bike);
+    this.motion.punch('255,140,80', 0.45);
     this.score.distancePts = Math.max(this.score.distancePts, this.distance);
     this.newRecord = this.score.finish();
     saveNum(BEST_SCORE_KEY, this.score.best);
@@ -189,10 +213,12 @@ export class Game {
     r.background(this.camera);
     r.worldTransform(this.camera);
     r.track(this.track, this.camera);
-    if (this.state !== 'crashed') r.bike(this.bike);
+    r.trail(this.motion.trail, this.bike.def.accent);
+    if (this.state !== 'crashed') r.bike(this.bike, this.motion.reveal);
     this.effects.draw(r.ctx, r.ppm);
-    r.hud(this);
+    if (this.state !== 'ready') r.hud(this);
     r.popups(this);
+    r.motionOverlay(this.motion, this);
     if (this.state === 'playing') r.touchZones(this.input);
     if (this.state === 'ready') r.title(this);
     if (this.state === 'crashed') r.crashScreen(this, this.crashTime > REPLAY_DELAY);

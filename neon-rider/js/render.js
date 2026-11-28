@@ -50,46 +50,57 @@ export class Renderer {
 
   // ------------------------------------------------------------------ décor
 
+  /** Ambiance courante (couleurs 'r,g,b'), fournie par le GameManager chaque image. */
+  setTheme(theme) {
+    this.theme = theme;
+  }
+
   background(cam) {
     const { ctx, W, H } = this;
+    const th = this.theme;
     this.screenTransform();
     const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#05010f');
-    g.addColorStop(0.55, '#120530');
-    g.addColorStop(1, '#2a0a4a');
+    g.addColorStop(0, `rgb(${th.sky[0]})`);
+    g.addColorStop(0.55, `rgb(${th.sky[1]})`);
+    g.addColorStop(1, `rgb(${th.sky[2]})`);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
 
-    // Soleil néon rayé, très lointain (parallaxe quasi nulle)
+    // Soleil néon rayé, qui respire lentement ; les bandes défilent vers le bas
     const sunX = W * 0.72;
     const sunY = H * 0.62;
-    const sunR = H * 0.22;
+    const sunR = H * (0.22 + 0.006 * Math.sin(this.time * 1.3));
     const sg = ctx.createLinearGradient(0, sunY - sunR, 0, sunY + sunR);
-    sg.addColorStop(0, 'rgba(255,60,200,0.55)');
-    sg.addColorStop(1, 'rgba(255,140,60,0.15)');
+    sg.addColorStop(0, `rgba(${th.sun[0]},0.6)`);
+    sg.addColorStop(1, `rgba(${th.sun[1]},0.15)`);
     ctx.fillStyle = sg;
     ctx.beginPath();
     ctx.arc(sunX, sunY, sunR, 0, TAU);
     ctx.fill();
-    ctx.fillStyle = '#0d0326';
-    for (let i = 0; i < 6; i++) {
-      const y = sunY + sunR * (0.1 + i * 0.16);
-      ctx.fillRect(sunX - sunR, y, sunR * 2, 2 + i * 1.6);
+    ctx.fillStyle = `rgb(${th.sky[1]})`;
+    const scroll = (this.time * 0.08) % 0.16;
+    for (let i = 0; i < 7; i++) {
+      const k = 0.02 + i * 0.16 + scroll;
+      const y = sunY + sunR * k;
+      if (y > sunY + sunR) continue;
+      ctx.fillRect(sunX - sunR, y, sunR * 2, 1 + k * 10);
     }
 
-    // Silhouette de ville (parallaxe lente)
-    this.drawSkyline(cam, 0.08, H * 0.78, H * 0.36, 'rgba(40,10,90,0.9)', 'rgba(120,60,255,0.35)');
-    this.drawSkyline(cam, 0.18, H * 0.9, H * 0.3, 'rgba(18,4,44,0.95)', 'rgba(34,232,255,0.35)');
+    // Silhouettes de ville (parallaxe lente)
+    this.drawSkyline(cam, 0.08, H * 0.78, H * 0.36, `rgba(${th.far},0.9)`, `rgba(${th.farEdge},0.35)`);
+    if (this.quality > 0) this.floatingShapes(cam);
+    this.drawSkyline(cam, 0.18, H * 0.9, H * 0.3, `rgba(${th.near},0.95)`, `rgba(${th.nearEdge},0.35)`);
 
-    // Grille de perspective au sol
+    // Grille de perspective au sol, qui défile avec la course
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = 'rgba(140,60,255,0.18)';
+    ctx.strokeStyle = `rgba(${th.grid},0.2)`;
     ctx.lineWidth = 1;
     const horizon = H * 0.86;
+    const rows = (cam.x * 0.15) % 1;
     ctx.beginPath();
-    for (let i = 0; i < 7; i++) {
-      const t = i / 6;
+    for (let i = 0; i < 8; i++) {
+      const t = (i + 1 - rows) / 8;
       const y = horizon + (H - horizon) * t * t;
       ctx.moveTo(0, y);
       ctx.lineTo(W, y);
@@ -101,6 +112,37 @@ export class Renderer {
       ctx.lineTo(bx, H);
     }
     ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Formes géométriques en contour qui flottent et tournent entre les deux plans de ville. */
+  floatingShapes(cam) {
+    const { ctx, W, H } = this;
+    const par = 0.3 * 22;
+    const cell = 170;
+    const scroll = cam.x * par;
+    const first = Math.floor(scroll / cell) - 1;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineWidth = 1.5;
+    for (let c = first; c < first + W / cell + 3; c++) {
+      const h = hash(c);
+      if (h < 0.35) continue;
+      const x = c * cell - scroll + hash(c + 7) * cell;
+      const y = H * (0.12 + 0.5 * hash(c + 3)) + Math.sin(this.time * 0.6 + c) * 10;
+      const r = 10 + 22 * hash(c + 11);
+      const sides = 3 + Math.floor(hash(c + 5) * 4);
+      const rot = this.time * (hash(c + 9) - 0.5) * 1.2 + c;
+      ctx.strokeStyle = `rgba(${this.theme.shape},${0.12 + 0.18 * hash(c + 13)})`;
+      ctx.beginPath();
+      for (let i = 0; i <= sides; i++) {
+        const a = rot + (i * TAU) / sides;
+        const px = x + Math.cos(a) * r;
+        const py = y + Math.sin(a) * r;
+        if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+      }
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -128,25 +170,48 @@ export class Renderer {
 
   track(track, cam) {
     const { ctx } = this;
+    const th = this.theme;
     const viewW = cam.height * (this.W / this.H);
     const x0 = cam.x - viewW / 2 - 2;
     const x1 = cam.x + viewW / 2 + 2;
     const pulse = 0.75 + 0.25 * Math.sin(this.time * 2.4);
-
+    const px = 1 / this.ppm;
+    const visible = [];
     for (const s of track.solids) {
       if (s.maxX < x0 || s.minX > x1) continue;
       if (!s.path) buildPaths(s);
-      ctx.fillStyle = 'rgba(16,6,40,0.92)';
+      visible.push(s);
+    }
+
+    // Piliers qui plongent dans le vide sous les plateformes suspendues
+    if (this.quality > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineWidth = 2 * px;
+      for (const s of visible) {
+        for (const p of s.pillars) {
+          for (let k = 0; k < 3; k++) {
+            ctx.strokeStyle = `rgba(${th.track},${0.12 / (k + 1)})`;
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y - k * 6);
+            ctx.lineTo(p.x, p.y - (k + 1) * 6);
+            ctx.stroke();
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    for (const s of visible) {
+      ctx.fillStyle = `rgba(${th.fill},0.93)`;
       ctx.fill(s.path);
     }
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    const px = 1 / this.ppm;
-    for (const s of track.solids) {
-      if (s.maxX < x0 || s.minX > x1) continue;
-      const hue = s.boost ? '255,150,40' : s.kind === 'landing' ? '255,43,214' : '34,232,255';
+    for (const s of visible) {
+      const hue = s.boost ? '255,150,40' : s.kind === 'landing' ? th.landing : th.track;
       if (this.quality > 0) {
         ctx.strokeStyle = `rgba(${hue},${0.07 * pulse})`;
         ctx.lineWidth = 16 * px;
@@ -164,9 +229,41 @@ export class Renderer {
       ctx.strokeStyle = `rgba(${hue},0.28)`;
       ctx.lineWidth = 1.5 * px;
       ctx.stroke(s.edgePath);
+      if (this.quality > 0) this.lightRunner(s, hue, px);
       if (s.boost) this.boostChevrons(s);
     }
     ctx.restore();
+  }
+
+  /** Impulsion lumineuse qui parcourt la surface de la plateforme. */
+  lightRunner(s, hue, px) {
+    const { ctx } = this;
+    const total = s.cum[s.cum.length - 1];
+    const period = total + 14;
+    const head = (this.time * 24 + s.id * 13.7) % period;
+    if (head > total + 4) return;
+    const tail = head - 4;
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < s.top.length; i++) {
+      const d = s.cum[i];
+      if (d < tail || d > head) continue;
+      if (!started) {
+        const [x, y] = pointAt(s, Math.max(0, tail));
+        ctx.moveTo(x, y);
+        started = true;
+      }
+      ctx.lineTo(s.top[i].x, s.top[i].y);
+    }
+    if (!started) return;
+    const [hx, hy] = pointAt(s, Math.min(total, head));
+    ctx.lineTo(hx, hy);
+    ctx.strokeStyle = `rgba(${hue},0.5)`;
+    ctx.lineWidth = 9 * px;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 2.5 * px;
+    ctx.stroke();
   }
 
   /** Chevrons animés qui défilent sur une bande d'accélération. */
@@ -188,7 +285,8 @@ export class Renderer {
 
   // ------------------------------------------------------------------ moto
 
-  bike(bike) {
+  /** reveal ∈ [0,1] : matérialisation holographique de bas en haut (animation de démarrage). */
+  bike(bike, reveal = 1) {
     const { ctx } = this;
     const d = bike.def;
     const px = 1 / this.ppm;
@@ -197,6 +295,14 @@ export class Renderer {
     ctx.rotate(bike.a);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
+    const ease = 1 - Math.pow(1 - reveal, 2);
+    const cut = -0.85 + ease * 2.2;
+    if (reveal < 1) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-1.6, -0.9, 3.2, cut + 0.9);
+      ctx.clip();
+    }
 
     // Position visuelle des roues : la compression de suspension les rapproche du châssis.
     const wr = bike.wheels[0];
@@ -274,7 +380,116 @@ export class Renderer {
     ctx.arc(-0.1, 1.0, 0.13, -0.5, 0.55); // visière
     ctx.stroke();
     ctx.restore();
+    if (reveal < 1) {
+      ctx.restore();
+      // Ligne de balayage au bord de la matérialisation
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = hexA(d.color, 0.9 * (1 - reveal * 0.5));
+      ctx.lineWidth = 3 * px;
+      line(ctx, -1.4, cut, 1.4, cut);
+      ctx.strokeStyle = hexA(d.color, 0.25);
+      ctx.lineWidth = 14 * px;
+      line(ctx, -1.4, cut, 1.4, cut);
+    }
     ctx.restore();
+  }
+
+  /** Traînée lumineuse du feu arrière (repère monde). */
+  trail(points, color) {
+    const { ctx } = this;
+    const n = points.length;
+    if (n < 2) return;
+    const px = 1 / this.ppm;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    for (let i = 1; i < n; i++) {
+      const t = i / n;
+      ctx.strokeStyle = hexA(color, t * 0.55);
+      ctx.lineWidth = (1 + t * 7) * px;
+      line(ctx, points[i - 1].x, points[i - 1].y, points[i].x, points[i].y);
+    }
+    ctx.restore();
+  }
+
+  /** Effets plein écran : lignes de vitesse, boost, flash, bannière de zone, transition. */
+  motionOverlay(mo, game) {
+    const { ctx, W, H } = this;
+    this.screenTransform();
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    for (const l of mo.lines) {
+      ctx.strokeStyle = l.boost ? `rgba(255,170,60,${l.a})` : `rgba(${this.theme.track},${l.a * 0.7})`;
+      ctx.lineWidth = l.boost ? 2 : 1.2;
+      ctx.beginPath();
+      ctx.moveTo(l.x, l.y);
+      ctx.lineTo(l.x + l.len, l.y);
+      ctx.stroke();
+    }
+    // Lueur sur les bords pendant le boost
+    const boost = game.bike.boostTime > 0 && game.state === 'playing';
+    if (boost) {
+      const g = ctx.createLinearGradient(0, 0, W * 0.18, 0);
+      g.addColorStop(0, 'rgba(255,140,40,0.28)');
+      g.addColorStop(1, 'rgba(255,140,40,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W * 0.18, H);
+      const g2 = ctx.createLinearGradient(W, 0, W * 0.82, 0);
+      g2.addColorStop(0, 'rgba(255,140,40,0.28)');
+      g2.addColorStop(1, 'rgba(255,140,40,0)');
+      ctx.fillStyle = g2;
+      ctx.fillRect(W * 0.82, 0, W * 0.18, H);
+    }
+    if (mo.flash > 0) {
+      ctx.fillStyle = `rgba(${mo.flashColor},${mo.flash})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+    ctx.restore();
+
+    // Bannière de zone : glisse depuis la gauche, se tient, s'efface vers la droite
+    if (mo.banner) {
+      const t = mo.banner.t;
+      const inT = clamp(t / 0.35, 0, 1);
+      const outT = clamp((t - 2.1) / 0.5, 0, 1);
+      const x = W / 2 + (1 - easeOutCubic(inT)) * -W * 0.6 + easeOutCubic(outT) * W * 0.6;
+      const y = H * 0.32;
+      const size = Math.round(clamp(W * 0.04, 20, 40));
+      ctx.save();
+      ctx.globalAlpha = inT * (1 - outT);
+      ctx.fillStyle = 'rgba(5,1,15,0.55)';
+      ctx.fillRect(0, y - size * 0.95, W, size * 2.1);
+      ctx.fillStyle = `rgb(${this.theme.track})`;
+      ctx.fillRect(0, y - size * 0.95, W * inT, 2);
+      ctx.fillRect(W * (1 - inT), y + size * 1.15, W * inT, 2);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `500 ${Math.round(size * 0.38)}px ${FONT}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      ctx.fillText(mo.banner.sub, x, y - size * 0.35);
+      ctx.font = `900 ${size}px ${FONT}`;
+      ctx.fillStyle = `rgb(${this.theme.track})`;
+      ctx.fillText(mo.banner.title, x, y + size * 0.4);
+      ctx.restore();
+    }
+
+    // Transition holographique : des bandes horizontales se retirent en quinconce
+    if (mo.wipe > 0) {
+      const bands = 12;
+      const bh = H / bands;
+      ctx.fillStyle = `rgb(${this.theme.sky[0]})`;
+      for (let i = 0; i < bands; i++) {
+        const k = clamp(mo.wipe * 1.6 - (i % 2) * 0.3 - (i / bands) * 0.3, 0, 1);
+        const w = W * k;
+        const x = i % 2 ? W - w : 0;
+        ctx.fillRect(x, i * bh, w, bh + 1);
+        if (k > 0 && k < 1) {
+          ctx.fillStyle = `rgba(${this.theme.track},0.9)`;
+          ctx.fillRect(i % 2 ? x - 2 : x + w, i * bh, 2, bh);
+          ctx.fillStyle = `rgb(${this.theme.sky[0]})`;
+        }
+      }
+    }
   }
 
   wheel(x, y, r, spin, color, px) {
@@ -571,6 +786,29 @@ function buildPaths(s) {
   b.forEach((q) => e.lineTo(q.x, q.y));
   if (!s.joinLeft) e.lineTo(s.top[0].x, s.top[0].y);
   s.edgePath = e;
+  s.cum = [0];
+  for (let i = 1; i < n; i++) {
+    s.cum.push(s.cum[i - 1] + Math.hypot(s.top[i].x - s.top[i - 1].x, s.top[i].y - s.top[i - 1].y));
+  }
+  s.pillars = [];
+  for (let i = 0; i < n; i++) {
+    const q = b[n - 1 - i];
+    if (q && Math.abs(q.x - Math.round(q.x / 7) * 7) < 0.26) s.pillars.push({ x: q.x, y: q.y });
+  }
+}
+
+/** Point situé à la distance d le long de la surface d'une plateforme. */
+function pointAt(s, d) {
+  const c = s.cum;
+  let i = 1;
+  while (i < c.length - 1 && c[i] < d) i++;
+  const u = clamp((d - c[i - 1]) / (c[i] - c[i - 1] || 1), 0, 1);
+  return [s.top[i - 1].x + (s.top[i].x - s.top[i - 1].x) * u, s.top[i - 1].y + (s.top[i].y - s.top[i - 1].y) * u];
+}
+
+function hash(n) {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
 }
 
 function buildSkyline() {

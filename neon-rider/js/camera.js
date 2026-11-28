@@ -32,7 +32,7 @@ export class Camera {
     const air = bike.airborne;
     // Hauteur au-dessus du sol connu : on dézoome pour garder piste ET moto à l'écran.
     const height = ground == null ? 0 : clamp(bike.y - ground, 0, 14);
-    const targetH = 13.5 + clamp(bike.speed - 12, 0, 10) * 0.35 + height * 0.55;
+    const targetH = 13.5 + clamp(bike.speed - 12, 0, 10) * 0.35 + height * 0.55 + (bike.boostTime > 0 ? 2.5 : 0);
     this.viewH = damp(this.viewH, targetH, air ? 1.6 : 1.1, dt);
 
     const tx = bike.x + this.leadX(bike);
