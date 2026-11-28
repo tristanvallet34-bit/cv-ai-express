@@ -12,6 +12,8 @@ import { makeAutopilot } from '../js/autopilot.js';
 import { BIKES, bikeDef, resolveLook, STYLES, stylePrice } from '../js/data.js';
 import { SaveManager, defaultProfile } from '../js/save.js';
 import * as P from '../js/progression.js';
+import * as M from '../js/missions.js';
+import * as R from '../js/rewards.js';
 
 let failures = 0;
 const check = (cond, msg) => {
@@ -257,6 +259,57 @@ console.log('Étape 8 — motos et progression');
   check(sm2.data.coins === 77 && sm2.data.settings.music === 0.2, 'la sauvegarde est rechargée à l\'identique');
   sm2.reset();
   check(sm2.data.coins === 0 && sm2.data.settings.music === 0.2, 'réinitialisation : progression effacée, réglages conservés');
+}
+
+console.log('Étape 9 — missions et récompenses');
+{
+  let seed = 1;
+  const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const d = defaultProfile();
+  M.refill(d, rng);
+  const types = d.missions.active.map((m) => m.type);
+  check(types.length === 3 && new Set(types).size === 3, `3 missions actives, toutes différentes (${types.join(', ')})`);
+  d.missions.active = [
+    { id: 90, type: 'distance_run', target: 500, progress: 0, reward: { coins: 60, xp: 50 }, done: false },
+    { id: 91, type: 'flips_total', target: 5, progress: 0, reward: { coins: 60, xp: 50 }, done: false },
+    { id: 92, type: 'runs', target: 2, progress: 0, reward: { coins: 60, xp: 50 }, done: false },
+  ];
+  M.applyRun(d, { distance: 320, flips: 3 });
+  M.applyRun(d, { distance: 410, flips: 1 });
+  const [dist, flips, runs] = d.missions.active;
+  check(dist.progress === 410 && !dist.done, 'mission « en une partie » : on garde le meilleur résultat (410/500)');
+  check(flips.progress === 4, 'mission cumulée : les flips s\'additionnent (4/5)');
+  check(runs.done, 'mission « jouer 2 parties » accomplie');
+  const done = M.applyRun(d, { distance: 650, flips: 2 });
+  check(done.length === 2 && dist.done && flips.done, 'les missions accomplies sont signalées en fin de partie');
+  const c0 = d.coins;
+  const m = M.claim(d, 90, rng);
+  check(m && d.coins === c0 + 60 && d.missions.done === 1 && d.missions.active.length === 3, 'récupérer une mission : pièces versées, mission remplacée');
+  check(M.claim(d, 999) === null, 'impossible de récupérer une mission inconnue');
+  d.missions.done = 15;
+  d.missions.active = [];
+  M.refill(d, rng);
+  const tiers = d.missions.active.map((x) => x.reward.coins);
+  check(tiers.every((c) => c >= 60 + 3 * 45 || c === 200), `les missions deviennent plus exigeantes avec la progression (récompenses ${tiers.join(', ')})`);
+  d.missions.active = [{ id: 1, type: 'unlock_bike', target: 1, progress: 0, reward: { coins: 200, xp: 50 }, done: false }];
+  check(M.bikeUnlocked(d).length === 1, 'mission « débloquer une moto » validée au déblocage');
+  check(M.missionText({ type: 'distance_run', target: 800 }).includes('800'), 'texte de mission : « ' + M.missionText({ type: 'distance_run', target: 800 }) + ' »');
+
+  const p = defaultProfile();
+  const day = (n) => new Date(2026, 10, n, 12);
+  check(R.dailyState(p, day(1)).canClaim, 'récompense du jour disponible au premier lancement');
+  const r1 = R.claimDaily(p, day(1));
+  check(r1.day === 1 && p.coins === 50 && !R.dailyState(p, day(1)).canClaim, 'jour 1 : 50 pièces, une seule fois par jour');
+  R.claimDaily(p, day(2));
+  R.claimDaily(p, day(3));
+  const r4 = R.claimDaily(p, day(4));
+  check(r4.day === 4 && p.boosts.doubler === 1, 'jour 4 : pièces + doubleur pour la prochaine partie');
+  R.claimDaily(p, day(5));
+  R.claimDaily(p, day(6));
+  const r7 = R.claimDaily(p, day(7));
+  check(r7.day === 7 && r7.item && p.items.owned.includes(`${r7.item.slot}:${r7.item.id}`), `jour 7 : objet offert (${r7.item && r7.item.id})`);
+  check(R.claimDaily(p, day(8)).day === 1, 'après le jour 7, le cycle recommence');
+  check(R.dailyState(p, day(11)).day === 1 && R.dailyState(p, day(11)).streak === 0, 'un jour manqué : la série repart à zéro');
 }
 
 if (failures) { console.error(`\n${failures} échec(s)`); process.exit(1); }

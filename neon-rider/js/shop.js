@@ -7,6 +7,7 @@ import { t, getLang } from './i18n.js';
 import { BIKES, bikeById, bikeStats, resolveLook, ITEMS, SLOTS, STYLES, findItem, localName, stylePrice } from './data.js';
 import { bikeAvailability, buyBike, buyItem, buyStyle, ownsItem, styleEquipped } from './progression.js';
 import { drawBikePreview } from './bikeart.js';
+import { bikeUnlocked, missionText } from './missions.js';
 
 export function setupShop(game) {
   const ui = game.ui;
@@ -132,6 +133,7 @@ export function setupShop(game) {
     const av = bikeAvailability(d, id);
     if (av.reason === 'coins') { game.audio.error(); ui.toast(t('not_enough'), '#ff5470'); return; }
     if (!buyBike(d, id)) return;
+    for (const m of bikeUnlocked(d)) ui.toast(`✔ ${t('mission_done')} : ${missionText(m)}`, '#7dffb0');
     commit(null);
     revealBike(id, () => ui.show('garage'));
   }

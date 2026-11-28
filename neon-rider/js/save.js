@@ -26,7 +26,7 @@ export function defaultProfile() {
     items: { owned: [], equipped: {} },
     envs: { discovered: [0], start: 0 },
     missions: { active: [], done: 0, seq: 1 },
-    daily: { last: null, streak: 0 },
+    daily: { last: null, streak: 0, weeks: 0 },
     boosts: { doubler: 0 },
     settings: defaultSettings(),
   };

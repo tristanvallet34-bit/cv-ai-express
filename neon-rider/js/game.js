@@ -27,6 +27,9 @@ import { bikeDef, resolveLook } from './data.js';
 import { runRewards, levelProgress, newlyEarnedBikes } from './progression.js';
 import { t } from './i18n.js';
 import { setupShop } from './shop.js';
+import { setupMissions } from './missionsui.js';
+import { applyRun, refill, missionText } from './missions.js';
+import { dailyState } from './rewards.js';
 
 const OVER_DELAY = 0.75; // s entre le crash et l'écran de fin (le temps de voir l'explosion)
 
@@ -56,9 +59,13 @@ export class Game {
     this.seed = (Math.random() * 1e9) | 0;
     this.ui = new UI(this);
     setupShop(this);
+    setupMissions(this);
+    refill(this.save.data);
+    this.save.save();
     this.applySettings();
     this.newRun(true);
     this.ui.show('menu');
+    if (dailyState(this.save.data).canClaim) setTimeout(() => this.ui.toast(`★ ${t('daily')}`, '#ffd166'), 900);
 
     window.addEventListener('resize', () => this.renderer.resize());
     document.addEventListener('visibilitychange', () => {
@@ -423,8 +430,16 @@ export class Game {
     this.pendingBikes = newlyEarnedBikes(d);
   }
 
-  /** Point d'extension pour les missions. */
-  onRunRewards() {}
+  /** Bilan de la partie appliqué aux missions ; celles qui sont accomplies s'affichent en fin de partie. */
+  onRunRewards(res) {
+    const st = res.stats;
+    const done = applyRun(this.save.data, {
+      distance: Math.floor(this.distance), score: res.score, maxCombo: st.maxCombo, zone: this.zone + 1,
+      flips: st.flips, coins: this.runCoins || 0, perfects: st.perfects, doubles: st.doubles,
+      insanes: st.insanes, gaps: st.gaps,
+    });
+    res.missions = done.map(missionText);
+  }
 
   /** Transforme les messages du score en textes animés ancrés au-dessus de la moto (+ sons). */
   updatePopups(dt) {

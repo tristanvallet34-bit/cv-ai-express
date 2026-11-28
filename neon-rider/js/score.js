@@ -67,7 +67,7 @@ export class Score {
     this.feed = [];        // textes animés à afficher (consommés par le rendu)
     this.pulse = 0;        // 0..1 : éclat visuel du score quand il augmente fortement
     this.recordShown = false;
-    this.stats = { figures: 0, flips: 0, perfects: 0, gaps: 0, maxCombo: 1, bestTrick: null, bestTrickPts: 0, airTime: 0 };
+    this.stats = { figures: 0, flips: 0, perfects: 0, gaps: 0, doubles: 0, insanes: 0, maxCombo: 1, bestTrick: null, bestTrickPts: 0, airTime: 0 };
   }
 
   get total() {
@@ -117,6 +117,8 @@ export class Score {
     for (const t of r.tricks) {
       this.push(`${t.name}  +${Math.round(t.pts * mult * diff)}`, t.color, t.id === 'flip' ? 1.25 : 1);
       if (t.id === 'flip') this.stats.flips += t.flips;
+      if (t.id === 'flip' && t.flips >= 2) this.stats.doubles++;
+      if (t.name === 'INSANE AIR') this.stats.insanes++;
       if (t.id === 'gap') this.stats.gaps++;
       if (t.id === 'land' && r.landing === 'perfect') this.stats.perfects++;
     }
