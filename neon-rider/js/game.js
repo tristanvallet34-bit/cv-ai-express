@@ -7,7 +7,7 @@
  *   crashed : la moto a explosé ; ralenti, puis écran de fin
  *   over    : écran de fin de partie (REJOUER / MENU)
  */
-import { PHYS, BASE_BIKE, cruiseSpeed } from './config.js';
+import { PHYS, cruiseSpeed } from './config.js';
 import { PhysicsWorld } from './physics.js';
 import { Track } from './track.js';
 import { Bike } from './bike.js';
@@ -23,6 +23,10 @@ import { AudioManager } from './audio.js';
 import { UI } from './ui.js';
 import { setLang } from './i18n.js';
 import { makeAutopilot } from './autopilot.js';
+import { bikeDef, resolveLook } from './data.js';
+import { runRewards, levelProgress, newlyEarnedBikes } from './progression.js';
+import { t } from './i18n.js';
+import { setupShop } from './shop.js';
 
 const OVER_DELAY = 0.75; // s entre le crash et l'écran de fin (le temps de voir l'explosion)
 
@@ -36,8 +40,9 @@ export class Game {
     this.effects = new Effects();
     this.motion = new MotionFX();
     this.audio = new AudioManager();
-    this.bikeDef = BASE_BIKE;
+    this.loadBike();
     this.bike = new Bike(this.bikeDef);
+    this.flying = [];     // pièces attirées vers la moto
     this.score = new Score(this.save.data.best.score);
     this.pilot = makeAutopilot();
     this.popups = [];
@@ -50,6 +55,7 @@ export class Game {
     this.zone = 0;
     this.seed = (Math.random() * 1e9) | 0;
     this.ui = new UI(this);
+    setupShop(this);
     this.applySettings();
     this.newRun(true);
     this.ui.show('menu');
@@ -94,6 +100,19 @@ export class Game {
     }).catch(() => {});
   }
 
+  // ---------------------------------------------------------------- moto et progression
+
+  /** Moto sélectionnée + personnalisation équipée → réglages physiques et apparence. */
+  loadBike() {
+    const d = this.save.data;
+    this.bikeDef = bikeDef(d.bikes.selected);
+    this.look = resolveLook(d.bikes.selected, d.items.equipped);
+  }
+
+  levelProgress() {
+    return levelProgress(this.save.data);
+  }
+
   // ---------------------------------------------------------------- environnements de départ
 
   startEnv() {
@@ -130,6 +149,9 @@ export class Game {
     this.score.reset();
     this.score.best = this.save.data.best.score;
     this.popups.length = 0;
+    this.flying.length = 0;
+    this.renderer.ambient.parts.length = 0;
+    this.runCoins = attract ? null : 0;
     this.motion.restart();
     this.zone = 0;
     this.distance = 0;
@@ -180,9 +202,12 @@ export class Game {
     this.onProfileChanged();
   }
 
-  /** Point d'extension : la progression (motos, environnements) a changé. */
+  /** La progression a changé (achat, sélection, réinitialisation) : on recharge la moto. */
   onProfileChanged() {
-    this.ui.refreshMenu();
+    const before = this.bikeDef.id;
+    this.loadBike();
+    if (this.state === 'menu' && before !== this.bikeDef.id) this.newRun(true);
+    if (this.ui.current === 'menu') this.ui.refreshMenu();
   }
 
   // ---------------------------------------------------------------- simulation
@@ -232,7 +257,9 @@ export class Game {
       if (this.state === 'playing') this.score.update(dt, this.distance);
     }
     this.updatePopups(dt);
+    this.updateCoins(sdt);
     this.applyTheme(false);
+    this.renderer.updateAmbient(sdt, bike.crash ? 0 : bike.speed, this.save.data.settings.fx);
     this.motion.update(sdt, bike, this.renderer.W, this.renderer.H, !bike.crash);
     this.audio.engine(bike.speed, bike.throttle, !bike.crash && (this.state === 'playing' || this.state === 'menu'), bike.airborne);
 
@@ -257,8 +284,50 @@ export class Game {
     }
   }
 
-  /** Point d'extension : nouvelle zone atteinte pendant une partie. */
-  onZoneEntered() {}
+  /** Nouvelle zone atteinte : l'environnement est découvert (sélectionnable au départ). */
+  onZoneEntered(theme) {
+    const env = this.save.data.envs;
+    if (!env.discovered.includes(theme.index)) {
+      env.discovered.push(theme.index);
+      this.save.save();
+      this.ui.toast(t('env_discovered', { name: theme.name }), `rgb(${theme.track})`);
+    }
+  }
+
+  /** Pièces : attirées vers la moto quand elle passe à proximité, puis encaissées. */
+  updateCoins(dt) {
+    const b = this.bike;
+    if (!b.crash && this.state !== 'over') {
+      const cx = b.x;
+      const cy = b.y + 0.4;
+      for (const c of this.track.coins) {
+        if (c.taken) continue;
+        if (c.x > cx + 3) break;
+        if (c.x < cx - 3) continue;
+        const dx = c.x - cx;
+        const dy = c.y - cy;
+        if (dx * dx + dy * dy < 2.2 * 2.2) {
+          c.taken = true;
+          this.flying.push({ x: c.x, y: c.y, t: 0 });
+        }
+      }
+    }
+    for (let i = this.flying.length - 1; i >= 0; i--) {
+      const f = this.flying[i];
+      f.t += dt;
+      const k = Math.min(1, f.t / 0.16);
+      f.x += (b.x - f.x) * k;
+      f.y += (b.y + 0.4 - f.y) * k;
+      if (f.t >= 0.16) {
+        this.flying.splice(i, 1);
+        if (this.runCoins != null && !b.crash) {
+          this.runCoins++;
+          this.audio.coin();
+          this.effects.burst(b.x, b.y + 0.4, 5, 4, '#ffd166', 0, 1, Math.PI, 0.35);
+        }
+      }
+    }
+  }
 
   handleBikeEvents() {
     const bike = this.bike;
@@ -339,8 +408,23 @@ export class Game {
     this.ui.showGameOver(res);
   }
 
-  /** Point d'extension : récompenses de fin de partie (pièces, XP, missions). */
-  onRunFinished() {}
+  /** Récompenses de fin de partie : pièces, XP, niveaux ; puis missions (étape 9). */
+  onRunFinished(res) {
+    const d = this.save.data;
+    const r = runRewards(d, {
+      coins: this.runCoins || 0, distance: this.distance, figures: res.stats.figures,
+      score: res.score, newRecord: res.newRecord,
+    });
+    res.coins = r.coins;
+    res.coinsDetail = r.detail;
+    res.xp = r.xp;
+    res.levelUps = r.levelUps;
+    this.onRunRewards(res);
+    this.pendingBikes = newlyEarnedBikes(d);
+  }
+
+  /** Point d'extension pour les missions. */
+  onRunRewards() {}
 
   /** Transforme les messages du score en textes animés ancrés au-dessus de la moto (+ sons). */
   updatePopups(dt) {
@@ -377,6 +461,7 @@ export class Game {
     r.background(this.camera);
     r.worldTransform(this.camera);
     r.track(this.track, this.camera);
+    r.coins(this.track, this.flying, this.camera);
     r.trail(this.motion.trail, this.look);
     if (!this.bike.crash) r.bike(this.bike, this.motion.reveal, this.look);
     this.effects.draw(r.ctx, r.ppm);

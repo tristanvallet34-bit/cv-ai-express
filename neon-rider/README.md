@@ -29,7 +29,7 @@ Options déjà prêtes dans `Input` (branchées au menu Paramètres à l'étape 
 - [x] **5. Score et figures** : flips (simple → quadruple), rotation inversée, BIG/INSANE AIR, GAP, réceptions PERFECT/CLEAN, combo multiplicateur (×10 max), score animé, record
 - [x] **6. Motion design** : 5 ambiances qui se fondent au fil des zones (Neon City, Sunset Circuit, Cyber Tunnel, Dark Void, Holographic Zone) avec bannière animée, soleil qui respire, formes géométriques flottantes, piliers suspendus, impulsions lumineuses sur la piste, traînée de la moto, lignes de vitesse, lueur de boost, flash et zoom sur les grosses figures, matérialisation holographique de la moto, transition en bandes au redémarrage
 - [x] **7. Menus** : menu principal animé (la moto roule seule en fond), paramètres complets, pause, écran de fin (REJOUER / MENU), sauvegarde automatique, audio synthétisé (moteur, effets, musique générative), FR/EN
-- [ ] 8. Motos et progression
+- [x] **8. Motos et progression** : 8 motos (classique, rapide, légère, lourde, futuristes, légendaires) aux réglages et effets propres, Neon Coins sur la piste (aimantées), niveaux et XP, garage avec plateau tournant, boutique et personnalisation (7 emplacements + 5 styles), 8 environnements à découvrir
 - [ ] 9. Missions et récompenses
 - [ ] 10. Optimisation mobile
 
@@ -45,6 +45,11 @@ Options déjà prêtes dans `Input` (branchées au menu Paramètres à l'étape 
 | `js/score.js` | ScoreManager | Détection des figures, points, combo, record |
 | `js/themes.js` | — | Palettes des ambiances et fondu entre zones |
 | `js/motion.js` | MotionFX | Lignes de vitesse, traînée, flash, bannières, transitions, apparition |
+| `js/data.js` | — | Catalogue : motos, silhouettes, personnalisation, styles |
+| `js/progression.js` | CurrencyManager | Niveaux/XP, gains de fin de partie, achats et déblocages |
+| `js/shop.js` | GarageManager | Garage (plateau tournant), boutique, révélation des motos |
+| `js/bikeart.js` | — | Dessin de la moto (jeu, garage, boutique) |
+| `js/scenery.js` | — | Décors des 8 environnements, particules d'ambiance |
 | `js/effects.js` | EffectManager | Étincelles, fragments de crash, ondes de choc (pools) |
 | `js/render.js` | Renderer / UI | Décor néon en parallaxe, piste lumineuse, moto, HUD, écrans |
 | `js/ui.js` | UIManager | Écrans HTML/CSS, transitions, paramètres, fin de partie, notifications |

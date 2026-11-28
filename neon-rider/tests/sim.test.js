@@ -9,6 +9,9 @@ import { Track } from '../js/track.js';
 import { Bike } from '../js/bike.js';
 import { Score, evaluateLanding } from '../js/score.js';
 import { makeAutopilot } from '../js/autopilot.js';
+import { BIKES, bikeDef, resolveLook, STYLES, stylePrice } from '../js/data.js';
+import { SaveManager, defaultProfile } from '../js/save.js';
+import * as P from '../js/progression.js';
 
 let failures = 0;
 const check = (cond, msg) => {
@@ -183,6 +186,77 @@ console.log('Étape 5 — score et figures');
   game.update(0, s.distance);
   check(!s.crashed && game.stats.flips >= 5, `pilote auto : ${game.stats.flips} flips, ${game.stats.perfects} réceptions parfaites, combo max ×${game.stats.maxCombo}, score ${game.total}`);
   check(game.stats.maxCombo >= 3, 'des combos s\'enchaînent dans une vraie partie');
+}
+
+console.log('Étape 8 — motos et progression');
+{
+  // Chaque moto reste pilotable : le pilote automatique enchaîne sauts et flips sans crash.
+  for (const b of BIKES) {
+    const def = bikeDef(b.id);
+    let ok = true;
+    let flips = 0;
+    let coins = 0;
+    for (const seed of [21, 77]) {
+      const world = new PhysicsWorld();
+      const track = new Track(world, seed, { speedMul: def.speedMul });
+      const bike = new Bike(def);
+      const pilot = makeAutopilot();
+      bike.reset(0, 0.9);
+      for (let i = 0; i < 240 * 60; i++) {
+        track.update(bike.x + 160, bike.x - 60);
+        bike.step(PHYS.dt, world, { spin: pilot(bike, track), target: cruiseSpeed(bike.x) * def.speedMul });
+        for (const e of bike.events) if (e.type === 'land') flips += Math.floor((Math.abs(e.rotation) + 0.5) / (Math.PI * 2));
+        bike.events.length = 0;
+        if (i % 4 === 0) {
+          for (const c of track.coins) {
+            if (!c.taken && Math.hypot(c.x - bike.x, c.y - bike.y - 0.4) < 2.2) { c.taken = true; coins++; }
+          }
+        }
+        if (bike.crash || bike.y < track.killY(bike.x)) { ok = false; break; }
+      }
+    }
+    check(ok && flips >= 4, `${b.name.padEnd(11)} : 2 parties sans crash, ${flips} flips, ${coins} pièces ramassées`);
+  }
+
+  const d = defaultProfile();
+  check(d.bikes.owned.length === 1 && d.coins === 0, 'nouveau profil : une moto, zéro pièce');
+  check(!P.buyBike(d, 'volt'), 'impossible d\'acheter sans pièces ni niveau');
+  d.coins = 5000;
+  check(!P.buyBike(d, 'nova') && P.bikeAvailability(d, 'nova').reason === 'level', 'les motos avancées demandent un niveau');
+  d.level = 2;
+  check(P.buyBike(d, 'volt') && d.coins === 4100 && d.bikes.selected === 'volt', 'achat de VOLT : 900 pièces débitées, moto sélectionnée');
+  check(P.bikeAvailability(d, 'glitch').reason === 'missions', 'GLITCH se débloque par les missions');
+  d.missions.done = 20;
+  check(P.newlyEarnedBikes(d).some((b) => b.id === 'glitch'), '20 missions terminées : GLITCH est offerte');
+  const ups = P.addXp(d, P.xpForLevel(2) + P.xpForLevel(3) + 10);
+  check(d.level === 4 && ups.length === 2 && d.xp === 10, `l'XP fait monter de niveau (niv. ${d.level}, bonus ${ups.map((u) => u.coins).join('+')} pièces)`);
+  const before = d.coins;
+  check(P.buyItem(d, 'paint', 'gold') === 'bought' && d.coins === before - 300 && d.items.equipped.paint === 'gold', 'achat d\'une peinture : débitée et équipée');
+  check(P.buyItem(d, 'paint', 'default') === 'equipped', 'les objets gratuits s\'équipent sans achat');
+  const st = STYLES[0];
+  const price = stylePrice(st, d.items.owned);
+  check(price > 0 && P.buyStyle(d, st.id) === 'bought' && P.styleEquipped(d, st.id), `style ${st.name} : ${price} pièces, tous les objets équipés`);
+  check(stylePrice(st, d.items.owned) === 0, 'un style possédé ne coûte plus rien');
+  const look = resolveLook('volt', d.items.equipped);
+  check(look.color === '#ff2bd6' && look.trail === 'lightning', 'l\'apparence combine la moto et la personnalisation');
+  const run = { coins: 30, distance: 820, figures: 4, score: 3000, newRecord: true };
+  d.boosts.doubler = 1;
+  const c0 = d.coins;
+  const r = P.runRewards(d, run);
+  check(r.coins === (30 + 16 + 8 + 25) * 2 && d.coins - c0 >= r.coins && d.boosts.doubler === 0, `gains de fin de partie : ${r.coins} pièces (doubleur consommé), ${r.xp} XP`);
+
+  const mem = new Map();
+  const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) };
+  storage.setItem('neonrider.best', '640');
+  const sm = new SaveManager(storage);
+  check(sm.data.best.distance === 640, 'migration des anciens records');
+  sm.data.coins = 77;
+  sm.data.settings.music = 0.2;
+  sm.save();
+  const sm2 = new SaveManager(storage);
+  check(sm2.data.coins === 77 && sm2.data.settings.music === 0.2, 'la sauvegarde est rechargée à l\'identique');
+  sm2.reset();
+  check(sm2.data.coins === 0 && sm2.data.settings.music === 0.2, 'réinitialisation : progression effacée, réglages conservés');
 }
 
 if (failures) { console.error(`\n${failures} échec(s)`); process.exit(1); }

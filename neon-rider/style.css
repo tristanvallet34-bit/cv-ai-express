@@ -284,21 +284,23 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .rarity-rare { color: var(--cyan); }
 .rarity-epic { color: #c08bff; }
 .rarity-legendary { color: var(--gold); text-shadow: 0 0 8px rgba(255, 209, 102, 0.6); }
-.garage-main { flex: 1; display: grid; grid-template-columns: 1.25fr 1fr; gap: 10px; padding: 10px 14px; min-height: 0; }
+.garage-main { flex: 1; display: grid; grid-template-columns: 1.15fr 1fr; gap: 10px; padding: 8px 14px; min-height: 0; }
 .showcase { position: relative; border-radius: 14px; border: 1px solid var(--line); background: radial-gradient(ellipse at 50% 70%, rgba(34, 232, 255, 0.12), transparent 70%); min-height: 150px; touch-action: none; overflow: hidden; }
 .showcase canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .showcase .hint { position: absolute; bottom: 6px; width: 100%; text-align: center; font-size: 12px; color: var(--muted); }
-.bike-info { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; }
-.bike-info h3 { margin: 0; font-family: var(--title); font-size: 22px; letter-spacing: 3px; }
+.bike-info { display: flex; flex-direction: column; gap: 5px; min-height: 0; overflow-y: auto; touch-action: pan-y; }
+.bike-info h3 { margin: 0; font-family: var(--title); font-size: 22px; letter-spacing: 3px; line-height: 1.1; }
+.bike-info .btn { padding: 9px 14px; font-size: 11px; }
 .bike-info .sub { font-size: 13px; letter-spacing: 1px; text-transform: uppercase; }
-.bike-info p { margin: 0; font-size: 15px; color: var(--muted); }
+.bike-info p { margin: 0; font-size: 14px; line-height: 1.25; color: var(--muted); }
 .statbar { display: grid; grid-template-columns: 80px 1fr; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
 .statbar span { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
 .statbar i { display: block; height: 100%; background: linear-gradient(90deg, var(--violet), var(--cyan)); transition: width 0.4s ease; }
 .bike-strip { display: flex; gap: 8px; padding: 0 14px 12px; overflow-x: auto; touch-action: pan-x; scrollbar-width: none; }
 .bike-strip::-webkit-scrollbar { display: none; }
-.bike-strip .card { flex: none; width: 108px; padding: 6px; }
-.bike-strip .card canvas { height: 46px; }
+.bike-strip .card { flex: none; width: 100px; padding: 5px; gap: 3px; }
+.bike-strip .card canvas { height: 36px; }
+.bike-strip .card .tag { font-size: 10px; }
 .lock-ico { position: absolute; top: 6px; right: 8px; font-size: 13px; }
 .mission { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); margin-bottom: 8px; }
 .mission.done { border-color: var(--green); box-shadow: 0 0 14px rgba(125, 255, 176, 0.25); }

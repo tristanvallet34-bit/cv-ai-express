@@ -71,7 +71,11 @@ export class UI {
     $('#btn-play').addEventListener('click', () => this.leaveMenuAndPlay());
     for (const b of document.querySelectorAll('[data-go]')) b.addEventListener('click', () => this.show(b.dataset.go));
     document.addEventListener('click', (e) => {
-      if (e.target.closest('[data-back]')) this.show(this.back || 'menu');
+      if (e.target.closest('[data-back]')) {
+        const target = this.back || 'menu';
+        this.back = null;
+        this.show(target);
+      }
     });
     $('#btn-pause').addEventListener('click', () => g.pause());
     $('#btn-resume').addEventListener('click', () => g.resume());
@@ -84,7 +88,11 @@ export class UI {
       if (e.code === 'Escape' || e.code === 'KeyP') {
         if (g.state === 'playing') g.pause();
         else if (g.state === 'paused' && this.current === 'pause') g.resume();
-        else if (this.current && !['menu', 'over', 'pause'].includes(this.current)) this.show(this.back || 'menu');
+        else if (this.current && !['menu', 'over', 'pause', 'reveal'].includes(this.current)) {
+          const target = this.back || 'menu';
+          this.back = null;
+          this.show(target);
+        }
       }
       if ((e.code === 'Enter' || e.code === 'Space') && g.state === 'over' && this.current === 'over') g.replay();
     });

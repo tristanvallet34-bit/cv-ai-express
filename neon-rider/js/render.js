@@ -5,6 +5,8 @@
  * beaucoup moins coûteux sur mobile que shadowBlur.
  */
 import { clamp, TAU } from './util.js';
+import { drawBikeModel, hexA } from './bikeart.js';
+import { drawDeco, Ambient } from './scenery.js';
 
 const FONT = '"Orbitron", "Segoe UI", system-ui, sans-serif';
 
@@ -18,7 +20,7 @@ export class Renderer {
     this.ppm = 40;
     this.time = 0;
     this.quality = 1;  // 0 = économie, 1 = normal (réglable à l'étape 10)
-    this.skyline = buildSkyline();
+    this.ambient = new Ambient();
     this.resize();
   }
 
@@ -78,30 +80,15 @@ export class Renderer {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
 
-    // Soleil néon rayé, qui respire lentement ; les bandes défilent vers le bas
-    const sunX = W * 0.72;
-    const sunY = H * 0.62;
-    const sunR = H * (0.22 + 0.006 * Math.sin(this.time * 1.3));
-    const sg = ctx.createLinearGradient(0, sunY - sunR, 0, sunY + sunR);
-    sg.addColorStop(0, `rgba(${th.sun[0]},0.6)`);
-    sg.addColorStop(1, `rgba(${th.sun[1]},0.15)`);
-    ctx.fillStyle = sg;
-    ctx.beginPath();
-    ctx.arc(sunX, sunY, sunR, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = `rgb(${th.sky[1]})`;
-    const scroll = (this.time * 0.08) % 0.16;
-    for (let i = 0; i < 7; i++) {
-      const k = 0.02 + i * 0.16 + scroll;
-      const y = sunY + sunR * k;
-      if (y > sunY + sunR) continue;
-      ctx.fillRect(sunX - sunR, y, sunR * 2, 1 + k * 10);
+    // Décor propre à l'environnement ; pendant une transition, l'ancien et le nouveau se fondent
+    const da = th.a ? th.a.deco : 'city';
+    const db = th.b ? th.b.deco : da;
+    if (da === db || th.blend <= 0) drawDeco(ctx, da, 1, W, H, cam, th, this.time);
+    else {
+      drawDeco(ctx, da, 1 - th.blend, W, H, cam, th, this.time);
+      drawDeco(ctx, db, th.blend, W, H, cam, th, this.time);
     }
-
-    // Silhouettes de ville (parallaxe lente)
-    this.drawSkyline(cam, 0.08, H * 0.78, H * 0.36, `rgba(${th.far},0.9)`, `rgba(${th.farEdge},0.35)`);
     if (this.quality > 0) this.floatingShapes(cam);
-    this.drawSkyline(cam, 0.18, H * 0.9, H * 0.3, `rgba(${th.near},0.95)`, `rgba(${th.nearEdge},0.35)`);
 
     // Grille de perspective au sol, qui défile avec la course
     ctx.save();
@@ -125,6 +112,11 @@ export class Renderer {
     }
     ctx.stroke();
     ctx.restore();
+    if (this.quality > 0) this.ambient.draw(ctx, th, this.time);
+  }
+
+  updateAmbient(dt, speed, fx) {
+    this.ambient.update(dt, this.theme, this.W, this.H, speed, this.quality > 0 ? fx : 0);
   }
 
   /** Formes géométriques en contour qui flottent et tournent entre les deux plans de ville. */
@@ -156,26 +148,6 @@ export class Renderer {
       ctx.stroke();
     }
     ctx.restore();
-  }
-
-  drawSkyline(cam, par, base, maxH, fill, edge) {
-    const { ctx, W } = this;
-    const sk = this.skyline;
-    const span = sk.width;
-    const scroll = (cam.x * par * 22) % span;
-    ctx.fillStyle = fill;
-    ctx.strokeStyle = edge;
-    ctx.lineWidth = 1;
-    for (let rep = -1; rep < Math.ceil(W / span) + 1; rep++) {
-      const ox = rep * span - scroll;
-      for (const b of sk.blocks) {
-        const x = ox + b.x;
-        if (x > W || x + b.w < 0) continue;
-        const h = b.h * maxH;
-        ctx.fillRect(x, base - h, b.w, h + 400);
-        ctx.strokeRect(x + 0.5, base - h + 0.5, b.w - 1, h);
-      }
-    }
   }
 
   // ------------------------------------------------------------------ circuit
@@ -300,13 +272,11 @@ export class Renderer {
   /** reveal ∈ [0,1] : matérialisation holographique de bas en haut (animation de démarrage). */
   bike(bike, reveal = 1, look) {
     const { ctx } = this;
-    const d = look || bike.def;
+    const L = look || { ...bike.def };
     const px = 1 / this.ppm;
     ctx.save();
     ctx.translate(bike.x, bike.y);
     ctx.rotate(bike.a);
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
     const ease = 1 - Math.pow(1 - reveal, 2);
     const cut = -0.85 + ease * 2.2;
     if (reveal < 1) {
@@ -315,102 +285,73 @@ export class Renderer {
       ctx.rect(-1.6, -0.9, 3.2, cut + 0.9);
       ctx.clip();
     }
-
     // Position visuelle des roues : la compression de suspension les rapproche du châssis.
-    const wr = bike.wheels[0];
-    const wf = bike.wheels[1];
-    const rY = wr.ly + wr.comp * 0.9;
-    const fY = wf.ly + wf.comp * 0.9;
-
-    // Bras oscillant et fourche
-    ctx.strokeStyle = '#7d8bb0';
-    ctx.lineWidth = 0.07;
-    line(ctx, -0.1, 0.05, wr.lx, rY);
-    ctx.strokeStyle = '#b9c6e6';
-    ctx.lineWidth = 0.08;
-    line(ctx, 0.55, 0.52, wf.lx, fY);
-
-    this.wheel(wr.lx, rY, d.wheelR, wr.spin, d.color, px);
-    this.wheel(wf.lx, fY, d.wheelR, wf.spin, d.color, px);
-
-    // Châssis (forme géométrique originale)
-    ctx.beginPath();
-    ctx.moveTo(-0.95, 0.32);
-    ctx.lineTo(-0.35, 0.42);
-    ctx.lineTo(0.05, 0.58);
-    ctx.lineTo(0.6, 0.62);
-    ctx.lineTo(0.92, 0.38);
-    ctx.lineTo(0.45, 0.1);
-    ctx.lineTo(-0.15, -0.02);
-    ctx.lineTo(-0.6, 0.12);
-    ctx.closePath();
-    ctx.fillStyle = '#0b0820';
-    ctx.fill();
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = hexA(d.color, 0.25);
-    ctx.lineWidth = 8 * px;
-    ctx.stroke();
-    ctx.strokeStyle = d.color;
-    ctx.lineWidth = 2.2 * px;
-    ctx.stroke();
-    // Ligne d'accent + moteur lumineux
-    ctx.strokeStyle = d.accent;
-    ctx.lineWidth = 2 * px;
-    line(ctx, -0.55, 0.26, 0.5, 0.36);
-    ctx.fillStyle = hexA(d.accent, 0.5 + bike.throttle * 0.5);
-    ctx.beginPath();
-    ctx.arc(-0.05, 0.2, 0.09 + bike.throttle * 0.03, 0, TAU);
-    ctx.fill();
-    // Phare
-    ctx.fillStyle = 'rgba(255,255,255,0.9)';
-    ctx.beginPath();
-    ctx.arc(0.86, 0.42, 0.05, 0, TAU);
-    ctx.fill();
-    ctx.restore();
-
-    // Pilote stylisé
-    ctx.strokeStyle = '#e8ecff';
-    ctx.lineWidth = 0.11;
-    line(ctx, -0.32, 0.5, -0.02, 0.86);   // buste
-    line(ctx, -0.02, 0.84, 0.5, 0.62);     // bras
-    ctx.lineWidth = 0.12;
-    line(ctx, -0.32, 0.5, 0.05, 0.3);      // cuisse
-    line(ctx, 0.05, 0.3, -0.08, 0.06);     // tibia
-    ctx.fillStyle = '#0b0820';
-    ctx.beginPath();
-    ctx.arc(-0.1, 1.0, 0.2, 0, TAU);
-    ctx.fill();
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = d.color;
-    ctx.lineWidth = 2.2 * px;
-    ctx.stroke();
-    ctx.strokeStyle = d.accent;
-    ctx.lineWidth = 3 * px;
-    ctx.beginPath();
-    ctx.arc(-0.1, 1.0, 0.13, -0.5, 0.55); // visière
-    ctx.stroke();
-    ctx.restore();
+    const [wr, wf] = bike.wheels;
+    drawBikeModel(ctx, L, {
+      rear: { x: wr.lx, y: wr.ly + wr.comp * 0.9, spin: wr.spin },
+      front: { x: wf.lx, y: wf.ly + wf.comp * 0.9, spin: wf.spin },
+      throttle: bike.throttle, time: this.time, wheelR: bike.def.wheelR,
+    }, px);
     if (reveal < 1) {
       ctx.restore();
       // Ligne de balayage au bord de la matérialisation
       ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = hexA(d.color, 0.9 * (1 - reveal * 0.5));
+      ctx.strokeStyle = hexA(L.color, 0.9 * (1 - reveal * 0.5));
       ctx.lineWidth = 3 * px;
       line(ctx, -1.4, cut, 1.4, cut);
-      ctx.strokeStyle = hexA(d.color, 0.25);
+      ctx.strokeStyle = hexA(L.color, 0.25);
       ctx.lineWidth = 14 * px;
       line(ctx, -1.4, cut, 1.4, cut);
     }
     ctx.restore();
   }
 
-  /** Traînée lumineuse du feu arrière (repère monde). */
+  /** Neon Coins : hexagones dorés qui tournent ; ceux qui sont attirés filent vers la moto. */
+  coins(track, flying, cam) {
+    const { ctx } = this;
+    const viewW = cam.height * (this.W / this.H);
+    const x0 = cam.x - viewW / 2 - 1;
+    const x1 = cam.x + viewW / 2 + 1;
+    const px = 1 / this.ppm;
+    ctx.save();
+    ctx.lineJoin = 'round';
+    const draw = (x, y, phase, scale) => {
+      const sx = Math.abs(Math.cos(this.time * 3 + phase)) * 0.9 + 0.1;
+      const r = 0.32 * scale;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = 'rgba(255,190,60,0.18)';
+      ctx.beginPath();
+      ctx.arc(x, y, r * 2, 0, TAU);
+      ctx.fill();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = Math.PI / 2 + (i * TAU) / 6;
+        const qx = x + Math.cos(a) * r * sx;
+        const qy = y + Math.sin(a) * r;
+        if (i) ctx.lineTo(qx, qy); else ctx.moveTo(qx, qy);
+      }
+      ctx.closePath();
+      ctx.fillStyle = '#ffd166';
+      ctx.fill();
+      ctx.strokeStyle = '#fff6c9';
+      ctx.lineWidth = 1.5 * px;
+      ctx.stroke();
+    };
+    for (const c of track.coins) {
+      if (c.taken || c.x < x0 || c.x > x1) continue;
+      draw(c.x, c.y + Math.sin(this.time * 2.5 + c.x) * 0.08, c.x, 1);
+    }
+    for (const f of flying) draw(f.x, f.y, f.x, 1 - f.t * 2);
+    ctx.restore();
+  }
+
+  /** Traînée lumineuse du feu arrière (repère monde), selon le style équipé. */
   trail(points, look) {
     const { ctx } = this;
     const n = points.length;
-    if (n < 2) return;
+    const style = (look && look.trail) || 'ribbon';
+    if (n < 2 || style === 'none') return;
     const color = (look && look.trailColor) || '#ff2bd6';
     const px = 1 / this.ppm;
     ctx.save();
@@ -418,9 +359,31 @@ export class Renderer {
     ctx.lineCap = 'round';
     for (let i = 1; i < n; i++) {
       const t = i / n;
-      ctx.strokeStyle = hexA(color, t * 0.55);
-      ctx.lineWidth = (1 + t * 7) * px;
-      line(ctx, points[i - 1].x, points[i - 1].y, points[i].x, points[i].y);
+      const a = points[i - 1];
+      const b = points[i];
+      const c = style === 'rainbow' ? `hsla(${(i * 14 + this.time * 200) % 360},100%,62%,${t * 0.7})` : hexA(color, t * 0.55);
+      if (style === 'dots') {
+        if (i % 2) continue;
+        ctx.fillStyle = hexA(color, t * 0.8);
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, (1 + t * 3.5) * px, 0, TAU);
+        ctx.fill();
+        continue;
+      }
+      ctx.strokeStyle = c;
+      if (style === 'lightning') {
+        const j = (Math.random() - 0.5) * 0.25 * t;
+        ctx.lineWidth = (1 + t * 2.5) * px;
+        line(ctx, a.x, a.y + j, b.x, b.y - j);
+        continue;
+      }
+      ctx.lineWidth = (style === 'comet' ? 2 + t * 13 : 1 + t * 7) * px;
+      line(ctx, a.x, a.y, b.x, b.y);
+      if (style === 'comet' && t > 0.6) {
+        ctx.strokeStyle = `rgba(255,255,255,${(t - 0.6) * 1.5})`;
+        ctx.lineWidth = 2 * px;
+        line(ctx, a.x, a.y, b.x, b.y);
+      }
     }
     ctx.restore();
   }
@@ -505,36 +468,7 @@ export class Renderer {
     }
   }
 
-  wheel(x, y, r, spin, color, px) {
-    const { ctx } = this;
-    ctx.fillStyle = '#07051a';
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, TAU);
-    ctx.fill();
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = hexA(color, 0.22);
-    ctx.lineWidth = 9 * px;
-    ctx.stroke();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.4 * px;
-    ctx.stroke();
-    // Rayons : tournent avec la roue (signe négatif : roulement vers la droite = sens horaire)
-    ctx.strokeStyle = hexA(color, 0.7);
-    ctx.lineWidth = 1.6 * px;
-    ctx.beginPath();
-    for (let i = 0; i < 3; i++) {
-      const a = -spin + (i * TAU) / 3;
-      ctx.moveTo(x + Math.cos(a) * r * 0.2, y + Math.sin(a) * r * 0.2);
-      ctx.lineTo(x + Math.cos(a) * r * 0.78, y + Math.sin(a) * r * 0.78);
-    }
-    ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(x, y, r * 0.12, 0, TAU);
-    ctx.fill();
-    ctx.restore();
-  }
+
 
   // ------------------------------------------------------------------ interface
 
@@ -566,6 +500,11 @@ export class Renderer {
     ctx.font = `500 ${small}px ${FONT}`;
     ctx.fillStyle = 'rgba(160,200,255,0.8)';
     ctx.fillText(`${Math.floor(game.distance)} m  ·  ${Math.round(game.bike.speed * 3.6)} km/h`, 16, 16 + big * 1.15);
+    if (game.runCoins != null) {
+      ctx.fillStyle = '#ffd166';
+      ctx.font = `700 ${Math.round(small * 1.15)}px ${FONT}`;
+      ctx.fillText(`⬢ ${game.runCoins}`, 16, 20 + big * 1.15 + small * 1.3);
+    }
 
     // Record (haut droite)
     if (sc.best > 0) {
@@ -712,10 +651,6 @@ function line(ctx, x0, y0, x1, y1) {
   ctx.stroke();
 }
 
-function hexA(hex, a) {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
-}
 
 function buildPaths(s) {
   const p = new Path2D();
@@ -759,15 +694,3 @@ function hash(n) {
   return x - Math.floor(x);
 }
 
-function buildSkyline() {
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const blocks = [];
-  let x = 0;
-  while (x < 1600) {
-    const w = 30 + rnd() * 70;
-    blocks.push({ x, w, h: 0.25 + rnd() * 0.75 });
-    x += w + rnd() * 18;
-  }
-  return { width: x, blocks };
-}

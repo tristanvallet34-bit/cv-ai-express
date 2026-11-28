@@ -22,6 +22,7 @@ export class Track {
     this.speedMul = opts.speedMul || 1; // les motos rapides ont des sauts calculés plus longs
     this.rng = mulberry32(seed);
     this.solids = [];
+    this.coins = [];         // Neon Coins : { x, y, taken }
     this.x = -25;
     this.y = 0;
     this.joinNext = false;   // le prochain morceau est-il soudé au précédent ?
@@ -78,10 +79,27 @@ export class Track {
     return top;
   }
 
+  // ------------------------------------------------------------------ pièces
+
+  addCoin(x, y) {
+    if (x < 25) return; // pas de pièces dans la zone de départ
+    this.coins.push({ x, y, taken: false });
+  }
+
+  /** Ligne de pièces posées 1 m au-dessus d'une surface. */
+  coinLine(top, from, to, step = 1.6) {
+    for (const p of top) {
+      if (p.x < from || p.x > to) continue;
+      if (Math.abs(((p.x - from) % step)) < 0.26) this.addCoin(p.x, p.y + 1.1);
+    }
+  }
+
   // ------------------------------------------------------------------ morceaux
 
   flat(L, kind = 'flat', gapAfter = false) {
-    return this.addSolid(this.shape(L, () => 0), kind, !gapAfter);
+    const solid = this.addSolid(this.shape(L, () => 0), kind, !gapAfter);
+    if (kind === 'flat' && L > 9 && this.rng() < 0.55) this.coinLine(solid.top, solid.minX + 2, Math.min(solid.maxX - 1, solid.minX + 2 + 1.6 * 6));
+    return solid;
   }
 
   /** Pente adoucie (raccord en S, tangente nulle aux deux bouts). */
@@ -91,10 +109,16 @@ export class Track {
 
   /** Bosse en cosinus : à vitesse élevée elle fait décoller la moto. */
   hill(L, h) {
-    return this.addSolid(this.shape(L, (u) => (h * (1 - Math.cos(2 * Math.PI * u))) / 2), 'hill', true);
+    const solid = this.addSolid(this.shape(L, (u) => (h * (1 - Math.cos(2 * Math.PI * u))) / 2), 'hill', true);
+    // Petit arc de pièces au-dessus de la crête
+    const mid = solid.minX + L / 2;
+    const top = solid.top[Math.floor(solid.top.length / 2)].y;
+    for (let i = -2; i <= 2; i++) this.addCoin(mid + i * 1.5, top + 1.6 - Math.abs(i) * 0.25);
+    return solid;
   }
 
   rollers(n, L, h) {
+    for (let i = 0; i < n; i++) this.addCoin(this.x + L * (i + 0.5), this.y + h + 1.2);
     return this.addSolid(
       this.shape(L * n, (u) => (h * (1 - Math.cos(2 * Math.PI * u * n))) / 2),
       'rollers', true,
@@ -152,6 +176,15 @@ export class Track {
     const v = this.speedAt(lx) * (boosted ? BOOST : 1) * 0.86;
     const vx = v * Math.cos(ang);
     const vy = v * Math.sin(ang);
+    // Arc de pièces le long de la trajectoire : récompense le vol (et le risque d'une figure)
+    {
+      const tl = (vy + Math.sqrt(vy * vy + 2 * g * (0.8 + size * 9))) / g;
+      const count = 5 + Math.round(size * 4);
+      for (let i = 1; i <= count; i++) {
+        const tt = (i / (count + 1)) * tl * 0.8;
+        this.addCoin(lx + vx * tt, ly + vy * tt - 0.5 * g * tt * tt + 0.9);
+      }
+    }
     const D = 0.8 + size * 9 + r() * 2 * size; // dénivelé entre le bord et la réception
     const tLand = (vy + Math.sqrt(vy * vy + 2 * g * D)) / g;
     const R = vx * tLand;
@@ -218,6 +251,7 @@ export class Track {
     while (this.solids.length && this.solids[0].maxX < behind) {
       this.world.removeSolid(this.solids.shift());
     }
+    while (this.coins.length && this.coins[0].x < behind) this.coins.shift();
   }
 
   /** Hauteur sous laquelle on considère que la moto est tombée dans le vide. */

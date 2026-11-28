@@ -28,7 +28,9 @@ export class Effects {
     if (this.parts.length >= this.maxParts * this.intensity) return;
     const p = this.pool.pop() || {};
     p.x = x; p.y = y; p.vx = vx; p.vy = vy;
-    p.life = life; p.max = life; p.size = size; p.color = color;
+    p.life = life; p.max = life; p.size = size;
+    p.color = color === 'rainbow' ? `hsl(${(Math.random() * 360) | 0},100%,62%)` : color;
+    p.square = false;
     p.drag = drag; p.grav = grav;
     this.parts.push(p);
   }
@@ -54,11 +56,12 @@ export class Effects {
    */
   explodeBike(bike, look) {
     const d = look || bike.def;
+    const style = (look && look.crash) || 'shatter';
     const c = Math.cos(bike.a);
     const s = Math.sin(bike.a);
     const toWorld = (lx, ly) => [bike.x + lx * c - ly * s, bike.y + lx * s + ly * c];
     const pieces = [
-      ...chassisSegments().map((seg) => ({ type: 'line', seg, color: d.color })),
+      ...chassisSegments(d.shape).map((seg) => ({ type: 'line', seg, color: d.color })),
       { type: 'line', seg: [-0.55, 0.26, 0.5, 0.36], color: d.accent },
       { type: 'line', seg: [-0.32, 0.5, -0.02, 0.86], color: '#e8ecff' },
       { type: 'line', seg: [-0.02, 0.84, 0.5, 0.62], color: '#e8ecff' },
@@ -88,14 +91,32 @@ export class Effects {
         a: bike.a, w: (Math.random() - 0.5) * 18,
         shape, color: p.color,
         r: shape.type === 'circle' ? shape.r : Math.hypot(shape.hx, shape.hy) * 0.5,
-        life: 1.6 + Math.random() * 0.8, max: 2.4,
+        life: 1.6 + Math.random() * 0.8, max: 2.4, glitch: style === 'glitch',
       });
     }
-    this.burst(bike.x, bike.y + 0.3, 70, 14, d.color, 0, 1, Math.PI, 0.9);
-    this.burst(bike.x, bike.y + 0.3, 40, 10, d.accent, 0, 1, Math.PI, 0.8);
-    this.burst(bike.x, bike.y + 0.3, 25, 18, '#ffffff', 0, 1, Math.PI, 0.5);
-    this.ring(bike.x, bike.y + 0.3, d.color, 6, 0.55);
-    this.ring(bike.x, bike.y + 0.3, d.accent, 3.5, 0.4);
+    const cx = bike.x;
+    const cy = bike.y + 0.3;
+    if (style === 'pixel') {
+      // La moto se désagrège en pixels carrés
+      for (let i = 0; i < 90 * this.intensity; i++) {
+        const a = Math.random() * TAU;
+        const v = 3 + Math.random() * 10;
+        this.spark(cx + (Math.random() - 0.5) * 2, cy + (Math.random() - 0.3), Math.cos(a) * v + bike.vx * 0.3, Math.sin(a) * v + 3, 0.6 + Math.random() * 0.8, 0.1 + Math.random() * 0.12, i % 3 ? d.color : d.accent, 1, 0.8);
+        this.parts[this.parts.length - 1].square = true;
+      }
+      this.frags.length = Math.min(this.frags.length, 4);
+    } else {
+      this.burst(cx, cy, 70, 14, d.color, 0, 1, Math.PI, 0.9);
+      this.burst(cx, cy, 40, 10, d.accent, 0, 1, Math.PI, 0.8);
+    }
+    this.burst(cx, cy, 25, 18, '#ffffff', 0, 1, Math.PI, 0.5);
+    this.ring(cx, cy, d.color, 6, 0.55);
+    this.ring(cx, cy, d.accent, 3.5, 0.4);
+    if (style === 'supernova') {
+      this.ring(cx, cy, '#ffffff', 11, 0.9);
+      this.ring(cx, cy, d.accent, 8, 0.7);
+      this.burst(cx, cy, 80, 26, '#ffd166', 0, 1, Math.PI, 1.1);
+    }
   }
 
   update(dt, world) {
@@ -162,6 +183,11 @@ export class Effects {
     for (const p of this.parts) {
       const a = clamp(p.life / p.max, 0, 1);
       ctx.globalAlpha = a;
+      if (p.square) {
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+        continue;
+      }
       ctx.strokeStyle = p.color;
       ctx.lineWidth = p.size;
       ctx.beginPath();
@@ -172,7 +198,7 @@ export class Effects {
     for (const f of this.frags) {
       const a = clamp(f.life / 0.8, 0, 1);
       ctx.globalAlpha = a;
-      ctx.strokeStyle = f.color;
+      ctx.strokeStyle = f.glitch && Math.random() < 0.3 ? (Math.random() < 0.5 ? '#ff00e6' : '#00ffe1') : f.color;
       ctx.lineWidth = 2.6 * px;
       ctx.beginPath();
       if (f.shape.type === 'line') {
@@ -195,8 +221,8 @@ export class Effects {
 }
 
 /** Contour du châssis (mêmes sommets que le rendu) découpé en segments. */
-function chassisSegments() {
-  const pts = [[-0.95, 0.32], [-0.35, 0.42], [0.05, 0.58], [0.6, 0.62], [0.92, 0.38], [0.45, 0.1], [-0.15, -0.02], [-0.6, 0.12]];
+function chassisSegments(shape) {
+  const pts = shape || [[-0.95, 0.32], [-0.35, 0.42], [0.05, 0.58], [0.6, 0.62], [0.92, 0.38], [0.45, 0.1], [-0.15, -0.02], [-0.6, 0.12]];
   const segs = [];
   for (let i = 0; i < pts.length; i++) {
     const a = pts[i];
