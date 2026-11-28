@@ -7,6 +7,7 @@ import { PHYS, BASE_BIKE, cruiseSpeed } from '../js/config.js';
 import { PhysicsWorld } from '../js/physics.js';
 import { Track } from '../js/track.js';
 import { Bike } from '../js/bike.js';
+import { Score, evaluateLanding } from '../js/score.js';
 
 let failures = 0;
 const check = (cond, msg) => {
@@ -30,6 +31,7 @@ function ride(seed, seconds, policy = () => 0) {
     bike.step(PHYS.dt, world, { spin: policy(bike, t), target: cruiseSpeed(bike.x) });
     for (const e of bike.events) {
       if (e.type === 'land') {
+        if (ride.onLand && !bike.crash) ride.onLand(e);
         stats.lands++;
         stats.maxAir = Math.max(stats.maxAir, e.airTime);
         stats.flipsDone += Math.floor(Math.abs(e.rotation) / (Math.PI * 2) + 0.25);
@@ -38,7 +40,7 @@ function ride(seed, seconds, policy = () => 0) {
       if (e.type === 'takeoff') stats.takeoffs++;
     }
     bike.events.length = 0;
-    if (bike.bodyHit) stats.bodyHits++;
+    if (bike.bodyHit) { stats.bodyHits++; if (ride.onScrape && !bike.crash) ride.onScrape(); }
     stats.maxSpeed = Math.max(stats.maxSpeed, bike.speed);
     if (!Number.isFinite(bike.x + bike.y + bike.a)) { stats.fell = true; stats.nan = true; break; }
     if (bike.y < track.killY(bike.x)) { stats.fell = true; break; }
@@ -156,6 +158,71 @@ console.log('Étape 4 — collisions et crashs');
   const s = ride(5, 60, (bike) => (bike.airborne ? 1 : 0)); // tourne sans jamais s'arrêter
   check(!!s.crashed, `rotation non maîtrisée : la moto finit par crasher (${s.crashed})`);
   check(!s.stuck, 'la moto ne reste jamais coincée sans crash');
+}
+
+console.log('Étape 5 — score et figures');
+{
+  const TAU = Math.PI * 2;
+  const L = (o) => ({ rotation: 0, airTime: 0.5, angle: 0.05, ...o });
+  const names = (e) => evaluateLanding(e).tricks.map((t) => t.name);
+  check(names(L({ rotation: TAU - 0.3, airTime: 1 })).includes('BACKFLIP'), 'un tour de 343° vers l\'arrière = BACKFLIP');
+  check(names(L({ rotation: -2 * TAU })).includes('DOUBLE FRONTFLIP'), 'deux tours vers l\'avant = DOUBLE FRONTFLIP');
+  check(names(L({ rotation: 3 * TAU })).includes('TRIPLE BACKFLIP'), 'trois tours = TRIPLE BACKFLIP');
+  check(!names(L({ rotation: 4.5 })).some((n) => n.includes('FLIP')), 'un demi-tour ne compte pas comme flip');
+  check(names(L({ rotation: 0.2, max: 3.6, min: 0 })).includes('ROTATION INVERSÉE'), 'aller-retour de plus de 180° = ROTATION INVERSÉE');
+  check(names(L({ airTime: 1.3 })).includes('INSANE AIR'), 'vol de 1,3 s = INSANE AIR');
+  check(names(L({ rotation: TAU, angle: 0.05 })).includes('PERFECT FLIP'), 'flip réceptionné à plat = PERFECT FLIP');
+  check(names(L({ airTime: 0.7, angle: 0.2 })).includes('CLEAN LANDING'), 'réception à ~11° = CLEAN LANDING');
+  check(names(L({ airTime: 0.2, angle: 0.05 })).length === 0, 'une petite bosse ne donne pas de figure');
+  const from = { kind: 'kicker' };
+  const to = { kind: 'landing' };
+  check(names(L({ from, to })).includes('GAP'), 'vide franchi = GAP');
+
+  const sc = new Score(0);
+  sc.land(L({ rotation: TAU, airTime: 1 }));
+  const first = sc.trickPts;
+  sc.land(L({ rotation: TAU, airTime: 1 }));
+  check(sc.multiplier === 3 && sc.trickPts - first === first * 2, `le combo multiplie les points (×${sc.multiplier}, ${first} puis ${sc.trickPts - first})`);
+  sc.land(L({ angle: 0.8, airTime: 0.9 }));
+  check(sc.multiplier === 1 && sc.feed.some((f) => f.text === 'COMBO PERDU'), 'réception sale : combo perdu');
+  sc.land(L({ rotation: TAU, airTime: 1 }));
+  sc.update(7, 0);
+  check(sc.multiplier === 1, 'le combo expire après 6 s sans figure');
+  sc.update(0.016, 120);
+  check(sc.distancePts === 120 && sc.total === Math.floor(120 + sc.trickPts), 'la distance compte dans le score (1 pt/m)');
+  check(sc.display < sc.total, 'le score affiché monte progressivement');
+  const rec = new Score(100);
+  rec.update(0.016, 150);
+  check(rec.feed.some((f) => f.kind === 'record'), 'record battu en cours de partie : annonce animée');
+  check(rec.finish() === true && rec.best === 150, 'fin de partie : nouveau record enregistré');
+
+  // Partie complète du pilote automatique : le score doit refléter ses figures.
+  const game = new Score(0);
+  ride.onLand = (e) => game.land(e, 0);
+  ride.onScrape = () => game.scrape();
+  let plan = false;
+  const s = ride(21, 90, (bike) => {
+    const track = ride.track;
+    if (!bike.airborne) { plan = false; return 0; }
+    let timeLeft = 3;
+    for (let t = 0; t < 3; t += 0.02) {
+      const gy = track.surfaceY(bike.x + bike.vx * t);
+      if (gy != null && bike.y + bike.vy * t - 11 * t * t < gy + 0.8) { timeLeft = t; break; }
+    }
+    const rot = bike.airRotation;
+    if (rot < 0.1 && bike.airTime < 0.2 && timeLeft > 1.0) plan = true;
+    const brake = (bike.w * bike.w) / (2 * BASE_BIKE.airSpinAccel) + 0.25;
+    if (plan && rot < Math.PI * 2 - brake) return 1;
+    const a = track.surfaceY(bike.x + 0.4 * bike.vx - 0.8);
+    const b = track.surfaceY(bike.x + 0.4 * bike.vx + 0.8);
+    const target = a == null || b == null ? 0 : Math.atan2(b - a, 1.6);
+    const err = Math.atan2(Math.sin(bike.a - target), Math.cos(bike.a - target));
+    return Math.max(-1, Math.min(1, -err * 2.5 - bike.w * 0.35));
+  });
+  ride.onLand = ride.onScrape = null;
+  game.update(0, s.distance);
+  check(!s.crashed && game.stats.flips >= 5, `pilote auto : ${game.stats.flips} flips, ${game.stats.perfects} réceptions parfaites, combo max ×${game.stats.maxCombo}, score ${game.total}`);
+  check(game.stats.maxCombo >= 3, 'des combos s\'enchaînent dans une vraie partie');
 }
 
 if (failures) { console.error(`\n${failures} échec(s)`); process.exit(1); }

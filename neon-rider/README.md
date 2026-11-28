@@ -26,7 +26,7 @@ Options déjà prêtes dans `Input` (branchées au menu Paramètres à l'étape 
 - [x] **2. Circuit jouable** : génération procédurale par morceaux (plats, pentes, bosses, rouleaux, tables, vides)
 - [x] **3. Sauts et rotations** : tremplins calculés sur la trajectoire balistique, bandes d'accélération, rotation progressive
 - [x] **4. Collisions et crashs** : casque au sol, réception trop inclinée, impact violent, chute dans le vide ; explosion en fragments, ralenti, rejouer immédiat
-- [ ] 5. Score et figures
+- [x] **5. Score et figures** : flips (simple → quadruple), rotation inversée, BIG/INSANE AIR, GAP, réceptions PERFECT/CLEAN, combo multiplicateur (×10 max), score animé, record
 - [ ] 6. Motion design
 - [ ] 7. Menus
 - [ ] 8. Motos et progression
@@ -42,11 +42,26 @@ Options déjà prêtes dans `Input` (branchées au menu Paramètres à l'étape 
 | `js/track.js` | TrackManager | Génération du circuit à la volée, difficulté progressive, vides franchissables |
 | `js/camera.js` | CameraController | Suivi latéral lissé, anticipation, dézoom en vitesse et en vol |
 | `js/input.js` | InputManager | Zones tactiles multi-doigts, clavier, inversion, mode un bouton |
+| `js/score.js` | ScoreManager | Détection des figures, points, combo, record |
 | `js/effects.js` | EffectManager | Étincelles, fragments de crash, ondes de choc (pools) |
 | `js/render.js` | Renderer / UI | Décor néon en parallaxe, piste lumineuse, moto, HUD, écrans |
 | `js/game.js` | GameManager | Boucle à pas fixe (240 Hz), états de jeu, record |
 
 Physique : unités en mètres et secondes, axe Y vers le haut, pas fixe de 1/240 s.
+
+## Score
+| Figure | Points |
+|---|---|
+| Flip (arrière ou avant), tolérance ~30° | 100 · double 300 · triple 600 · quadruple 1000 |
+| Rotation inversée (≥ 180° dans chaque sens) | 150 |
+| BIG AIR (≥ 0,8 s) / INSANE AIR (≥ 1,15 s) | 60 / 150 |
+| GAP (vide franchi) | 50 |
+| PERFECT FLIP / PERFECT LANDING (< 8°) | 150 / 80 |
+| CLEAN LANDING (< 17°) | 40 |
+| Distance | 1 pt / m |
+
+Les points de figures sont multipliés par le combo (+1 par figure, max ×10) et par un bonus de difficulté (jusqu'à +50 %).
+Le combo se perd sur une réception de travers (> 34°), un frottement du châssis ou après 6 s sans figure.
 
 ## Tests
 ```bash

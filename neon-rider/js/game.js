@@ -13,8 +13,10 @@ import { Camera } from './camera.js';
 import { Renderer } from './render.js';
 import { Input } from './input.js';
 import { Effects } from './effects.js';
+import { Score } from './score.js';
 
-const BEST_KEY = 'neonrider.best';
+const BEST_KEY = 'neonrider.best';          // meilleure distance
+const BEST_SCORE_KEY = 'neonrider.bestScore';
 const REPLAY_DELAY = 0.55; // délai réel avant d'accepter « rejouer » (évite un appui accidentel)
 
 export class Game {
@@ -32,7 +34,9 @@ export class Game {
     this.timeScale = 1;
     this.slowMo = 0;
     this.crashTime = 0;
-    this.best = loadBest();
+    this.best = loadNum(BEST_KEY);
+    this.score = new Score(loadNum(BEST_SCORE_KEY));
+    this.popups = [];   // textes animés au-dessus de la moto
     this.newRecord = false;
     this.seed = (Math.random() * 1e9) | 0;
     this.newRun();
@@ -45,6 +49,8 @@ export class Game {
     this.track.update(200, -100);
     this.bike.reset(0, this.track.surfaceY(0) + this.bike.def.wheelR - this.bike.def.wheelY + 0.05);
     this.effects.clear();
+    this.score.reset();
+    this.popups.length = 0;
     this.distance = 0;
     this.timeScale = 1;
     this.slowMo = 0;
@@ -95,7 +101,11 @@ export class Game {
 
     this.effects.update(sdt, this.world);
     this.track.update(bike.x + 160, bike.x - 60);
-    if (this.state === 'playing') this.distance = Math.max(this.distance, bike.x);
+    if (this.state === 'playing') {
+      this.distance = Math.max(this.distance, bike.x);
+      this.score.update(dt, this.distance);
+    }
+    this.updatePopups(dt);
 
     this.camera.aspect = this.renderer.W / this.renderer.H;
     if (this.state !== 'crashed') this.camera.update(sdt, bike, this.groundBelow());
@@ -106,6 +116,13 @@ export class Game {
     const bike = this.bike;
     const fx = this.effects;
     for (const e of bike.events) {
+      if (e.type === 'land' && !bike.crash && this.state === 'playing') {
+        const res = this.score.land(e, this.track.difficulty(bike.x));
+        if (res.landing === 'perfect' && res.tricks.length) {
+          fx.ring(bike.x, bike.y - 0.6, '#7dffb0', 3, 0.45);
+          this.camera.zoomPunch = 1;
+        }
+      }
       if (e.type === 'land' && !bike.crash) {
         // Étincelles proportionnelles à la violence de la réception
         const n = Math.min(40, 6 + e.impact * 2.5);
@@ -121,6 +138,7 @@ export class Game {
     }
     bike.events.length = 0;
     // Le châssis frotte sans casser : gerbe d'étincelles orange
+    if (bike.bodyHit && !bike.crash && this.state === 'playing') this.score.scrape();
     if (bike.bodyHit && !bike.crash && Math.random() < 0.5) {
       fx.burst(bike.x, bike.y - 0.2, 3, 5, '#ffaa33', -1, 0.6, 0.8, 0.3);
     }
@@ -132,10 +150,30 @@ export class Game {
     this.slowMo = 0.45;
     this.camera.shake = 1;
     this.effects.explodeBike(this.bike);
+    this.score.distancePts = Math.max(this.score.distancePts, this.distance);
+    this.newRecord = this.score.finish();
+    saveNum(BEST_SCORE_KEY, this.score.best);
     if (this.distance > this.best) {
-      this.newRecord = this.best > 0;
       this.best = Math.floor(this.distance);
-      saveBest(this.best);
+      saveNum(BEST_KEY, this.best);
+    }
+  }
+
+  /** Transforme les messages du score en textes animés ancrés au-dessus de la moto. */
+  updatePopups(dt) {
+    const feed = this.score.feed;
+    let slot = 0;
+    while (feed.length) {
+      const m = feed.shift();
+      // Les nouveaux textes poussent les anciens vers le haut
+      for (const p of this.popups) if (p.kind !== 'record') p.slot++;
+      this.popups.push({ ...m, t: 0, life: m.kind === 'record' ? 2 : 1.4, slot: 0, delay: slot++ * 0.08 });
+    }
+    for (let i = this.popups.length - 1; i >= 0; i--) {
+      const p = this.popups[i];
+      if (p.delay > 0) { p.delay -= dt; continue; }
+      p.t += dt;
+      if (p.t > p.life || p.slot > 4) this.popups.splice(i, 1);
     }
   }
 
@@ -154,6 +192,7 @@ export class Game {
     if (this.state !== 'crashed') r.bike(this.bike);
     this.effects.draw(r.ctx, r.ppm);
     r.hud(this);
+    r.popups(this);
     if (this.state === 'playing') r.touchZones(this.input);
     if (this.state === 'ready') r.title(this);
     if (this.state === 'crashed') r.crashScreen(this, this.crashTime > REPLAY_DELAY);
@@ -176,10 +215,10 @@ export class Game {
   }
 }
 
-// Sauvegarde minimale du record (le SaveManager complet arrive avec la progression).
-function loadBest() {
-  try { return Number(localStorage.getItem(BEST_KEY)) || 0; } catch { return 0; }
+// Sauvegarde minimale des records (le SaveManager complet arrive avec la progression).
+function loadNum(key) {
+  try { return Number(localStorage.getItem(key)) || 0; } catch { return 0; }
 }
-function saveBest(v) {
-  try { localStorage.setItem(BEST_KEY, String(v)); } catch { /* stockage indisponible */ }
+function saveNum(key, v) {
+  try { localStorage.setItem(key, String(v)); } catch { /* stockage indisponible */ }
 }

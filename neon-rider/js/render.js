@@ -312,27 +312,118 @@ export class Renderer {
 
   hud(game) {
     const { ctx, W } = this;
+    const sc = game.score;
     this.screenTransform();
-    ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `700 ${Math.round(clamp(W * 0.03, 18, 30))}px ${FONT}`;
-    ctx.fillText(`${Math.floor(game.distance)} m`, W / 2, 14);
-    ctx.font = `500 ${Math.round(clamp(W * 0.014, 11, 14))}px ${FONT}`;
-    ctx.fillStyle = 'rgba(160,200,255,0.75)';
-    ctx.fillText(`${Math.round(game.bike.speed * 3.6)} km/h`, W / 2, 48);
-    if (game.best > 0) {
-      ctx.textAlign = 'right';
-      ctx.fillStyle = 'rgba(255,43,214,0.8)';
-      ctx.fillText(`RECORD ${game.best} m`, W - 16, 16);
-      ctx.textAlign = 'center';
+    const big = Math.round(clamp(W * 0.034, 20, 34));
+    const small = Math.round(clamp(W * 0.015, 11, 15));
+
+    // Score (haut gauche) : chiffres qui montent progressivement + éclat sur gros gain
+    ctx.save();
+    ctx.translate(16, 12);
+    const k = 1 + sc.pulse * 0.25;
+    ctx.scale(k, k);
+    ctx.textAlign = 'left';
+    ctx.font = `900 ${big}px ${FONT}`;
+    if (sc.pulse > 0) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = `rgba(34,232,255,${sc.pulse * 0.6})`;
+      ctx.fillText(formatNum(sc.display), 2, 1);
+      ctx.globalCompositeOperation = 'source-over';
     }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(formatNum(sc.display), 0, 0);
+    ctx.restore();
+    ctx.textAlign = 'left';
+    ctx.font = `500 ${small}px ${FONT}`;
+    ctx.fillStyle = 'rgba(160,200,255,0.8)';
+    ctx.fillText(`${Math.floor(game.distance)} m  ·  ${Math.round(game.bike.speed * 3.6)} km/h`, 16, 16 + big * 1.15);
+
+    // Record (haut droite)
+    if (sc.best > 0) {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = sc.total > sc.best ? '#22e8ff' : 'rgba(255,43,214,0.85)';
+      ctx.fillText('RECORD', W - 16, 14);
+      ctx.font = `700 ${Math.round(small * 1.3)}px ${FONT}`;
+      ctx.fillText(formatNum(Math.max(sc.best, sc.total > sc.best ? sc.total : 0)), W - 16, 14 + small * 1.3);
+    }
+
+    // Multiplicateur de combo (haut centre) avec jauge du temps restant
+    ctx.textAlign = 'center';
+    if (sc.multiplier > 1) {
+      const m = sc.multiplier;
+      ctx.font = `900 ${Math.round(big * 1.1)}px ${FONT}`;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = 'rgba(255,120,40,0.55)';
+      ctx.fillText(`×${m}`, W / 2 + 2, 11);
+      ctx.restore();
+      ctx.fillStyle = '#ffaa33';
+      ctx.fillText(`×${m}`, W / 2, 10);
+      const bw = 70;
+      const f = clamp(sc.comboTime / 6, 0, 1);
+      ctx.fillStyle = 'rgba(255,170,51,0.2)';
+      ctx.fillRect(W / 2 - bw / 2, 14 + big * 1.15, bw, 3);
+      ctx.fillStyle = f < 0.3 ? '#ff5470' : '#ffaa33';
+      ctx.fillRect(W / 2 - bw / 2, 14 + big * 1.15, bw * f, 3);
+    }
+
+    // Rotation en cours pendant le vol
     const b = game.bike;
     if (game.state === 'playing' && b.airborne && Math.abs(b.airRotation) > 0.5) {
       const deg = Math.round(Math.abs(b.airRotation) * 180 / Math.PI / 10) * 10;
+      const flips = Math.floor((Math.abs(b.airRotation) + 0.5) / TAU);
       ctx.font = `700 ${Math.round(clamp(W * 0.022, 14, 22))}px ${FONT}`;
       ctx.fillStyle = b.airRotation > 0 ? '#22e8ff' : '#ff2bd6';
-      ctx.fillText(`${b.airRotation > 0 ? '↺' : '↻'} ${deg}°`, W / 2, 70);
+      ctx.fillText(`${b.airRotation > 0 ? '↺' : '↻'} ${deg}°${flips ? `  ×${flips}` : ''}`, W / 2, 22 + big * 1.4);
+    }
+  }
+
+  /**
+   * Textes animés des figures : apparition avec rebond d'échelle au-dessus de la moto,
+   * empilement quand plusieurs figures arrivent ensemble, puis montée et fondu.
+   */
+  popups(game) {
+    const { ctx, W, H } = this;
+    const cam = game.camera;
+    const ppm = H / cam.height;
+    const bx = W / 2 + (game.bike.x - cam.x) * ppm;
+    const by = H / 2 - (game.bike.y - cam.y) * ppm;
+    this.screenTransform();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const base = Math.round(clamp(W * 0.024, 15, 24));
+    for (const p of game.popups) {
+      if (p.delay > 0) continue;
+      const t = p.t;
+      const inT = clamp(t / 0.18, 0, 1);
+      const pop = inT < 1 ? 0.4 + 0.75 * easeOutBack(inT) : 1;
+      const out = clamp((t - (p.life - 0.35)) / 0.35, 0, 1);
+      let x;
+      let y;
+      let size = base * p.size;
+      if (p.kind === 'record') {
+        x = W / 2;
+        y = H * 0.32 - out * 30;
+        size = base * 1.6;
+      } else {
+        x = clamp(bx, W * 0.2, W * 0.8);
+        y = clamp(by - 70 - p.slot * size * 1.25, 60, H - 40) - out * 26 - t * 8;
+      }
+      ctx.save();
+      ctx.globalAlpha = 1 - out;
+      ctx.translate(x, y);
+      ctx.scale(pop, pop);
+      ctx.font = `900 ${Math.round(size)}px ${FONT}`;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = p.color;
+      ctx.globalAlpha = (1 - out) * 0.45;
+      ctx.fillText(p.text, 2, 2);
+      ctx.globalAlpha = 1 - out;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = p.color;
+      ctx.fillText(p.text, 0, 0);
+      ctx.restore();
     }
   }
 
@@ -381,7 +472,7 @@ export class Renderer {
     ctx.textBaseline = 'middle';
     const size = Math.round(clamp(W * 0.07, 30, 72));
     ctx.save();
-    ctx.translate(W / 2, H * 0.3);
+    ctx.translate(W / 2, H * 0.27);
     ctx.scale(1.6 - 0.6 * ease, 1.6 - 0.6 * ease);
     ctx.globalAlpha = ease;
     ctx.font = `900 ${size}px ${FONT}`;
@@ -392,13 +483,18 @@ export class Renderer {
     ctx.fillText('CRASH', 0, 0);
     ctx.restore();
     const t2 = clamp((game.crashTime - 0.2) / 0.3, 0, 1);
+    const sc = game.score;
     ctx.globalAlpha = t2;
     ctx.fillStyle = '#ffffff';
-    ctx.font = `700 ${Math.round(size * 0.42)}px ${FONT}`;
-    ctx.fillText(`${Math.floor(game.distance)} m`, W / 2, H * 0.5);
-    ctx.font = `500 ${Math.round(size * 0.22)}px ${FONT}`;
-    ctx.fillStyle = game.newRecord ? '#22e8ff' : 'rgba(200,200,255,0.75)';
-    ctx.fillText(game.newRecord ? 'NOUVEAU RECORD !' : `RECORD ${game.best} m`, W / 2, H * 0.6);
+    ctx.font = `900 ${Math.round(size * 0.6)}px ${FONT}`;
+    ctx.fillText(formatNum(Math.floor(sc.total * easeOutCubic(t2))), W / 2, H * 0.48);
+    ctx.font = `500 ${Math.round(size * 0.2)}px ${FONT}`;
+    ctx.fillStyle = 'rgba(200,210,255,0.85)';
+    const st = sc.stats;
+    ctx.fillText(`${Math.floor(game.distance)} m   ·   ${st.flips} flip${st.flips > 1 ? 's' : ''}   ·   ${st.perfects} parfaite${st.perfects > 1 ? 's' : ''}   ·   combo max ×${st.maxCombo}`, W / 2, H * 0.59);
+    ctx.font = `700 ${Math.round(size * 0.22)}px ${FONT}`;
+    ctx.fillStyle = game.newRecord ? '#22e8ff' : 'rgba(255,43,214,0.85)';
+    ctx.fillText(game.newRecord ? '★ NOUVEAU RECORD ★' : `RECORD ${formatNum(sc.best)}`, W / 2, H * 0.67);
     if (canReplay) {
       ctx.globalAlpha = 0.55 + 0.45 * Math.sin(this.time * 5);
       ctx.fillStyle = '#ffffff';
@@ -432,6 +528,19 @@ export class Renderer {
 }
 
 // ---------------------------------------------------------------------- helpers
+
+function formatNum(n) {
+  return Math.floor(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f');
+}
+
+function easeOutBack(t) {
+  const c = 1.70158;
+  return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2);
+}
+
+function easeOutCubic(t) {
+  return 1 - Math.pow(1 - t, 3);
+}
 
 function line(ctx, x0, y0, x1, y1) {
   ctx.beginPath();

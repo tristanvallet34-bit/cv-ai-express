@@ -36,6 +36,9 @@ export class Bike {
     this.airTime = 0;
     this.groundTime = 0;
     this.airRotation = 0;   // rotation cumulée depuis le décollage (rad, + = sens anti-horaire)
+    this.airMax = 0;        // extrêmes de la rotation cumulée pendant le vol (rotations inversées)
+    this.airMin = 0;
+    this.groundSolid = null; // dernière plateforme touchée (détection des vides franchis)
     this.speed = 0;
     this.throttle = 0;      // 0..1 pour l'effet visuel / sonore
     this.bodyHit = null;    // partie du châssis qui a touché le sol pendant ce pas
@@ -171,19 +174,30 @@ export class Bike {
     this.speed = Math.hypot(this.vx, this.vy);
     this.throttle = clamp(driveUse, 0, 1);
     if (anyContact) {
+      let landSolid = null;
+      for (const wh of this.wheels) if (wh.contact) landSolid = landSolid || wh.solid;
       if (this.airborne) {
-        this.lastLand = { airTime: this.airTime, rotation: this.airRotation, angle: this.landingAngle(), impact: -Math.min(0, this.vy) };
+        this.lastLand = {
+          airTime: this.airTime, rotation: this.airRotation, max: this.airMax, min: this.airMin,
+          angle: this.landingAngle(), impact: -Math.min(0, this.vy),
+          from: this.groundSolid, to: landSolid,
+        };
         this.events.push({ type: 'land', ...this.lastLand });
         if (this.lastLand.angle > d.maxLandAngle) this.crash = { cause: 'landing' };
       }
       this.airTime = 0;
       this.groundTime += dt;
       this.airRotation = 0;
+      this.airMax = 0;
+      this.airMin = 0;
+      this.groundSolid = landSolid;
     } else {
       const was = this.airborne;
       this.airTime += dt;
       this.groundTime = 0;
       this.airRotation += this.w * dt;
+      if (this.airRotation > this.airMax) this.airMax = this.airRotation;
+      if (this.airRotation < this.airMin) this.airMin = this.airRotation;
       if (!was && this.airborne) this.events.push({ type: 'takeoff' });
     }
     this.grounded = anyContact;
