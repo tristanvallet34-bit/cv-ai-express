@@ -1,0 +1,193 @@
+/**
+ * TrackManager — génère le circuit à la volée, morceau par morceau, devant la moto.
+ *
+ * Chaque morceau ("piece") possède un point d'entrée (le curseur courant), un point de sortie,
+ * une longueur, une difficulté et un type. Un morceau produit une plateforme : un ruban
+ * épais dont la face supérieure est la piste. Les morceaux consécutifs sont soudés
+ * (les côtés internes ne collisionnent pas) ; un morceau peut aussi se terminer par un vide.
+ *
+ * Les distances des vides sont calculées à partir de la vitesse de croisière et de la gravité,
+ * pour que tout soit franchissable avec la physique normale du jeu.
+ */
+import { PHYS, cruiseSpeed } from './config.js';
+import { mulberry32, clamp, DEG } from './util.js';
+
+const STEP = 0.5;        // espacement des points de la surface (m)
+const THICK = 1.1;       // épaisseur visuelle/physique des plateformes
+
+export class Track {
+  constructor(world, seed = 1) {
+    this.world = world;
+    this.rng = mulberry32(seed);
+    this.solids = [];
+    this.x = -25;
+    this.y = 0;
+    this.joinNext = false;   // le prochain morceau est-il soudé au précédent ?
+    this.pieces = 0;
+    this.lastKind = '';
+    this.flat(55, 'start');
+  }
+
+  /** Difficulté 0..1 en fonction de la position sur le circuit. */
+  difficulty(x = this.x) {
+    return clamp(x / 2500, 0, 1);
+  }
+
+  speedAt(x) {
+    return cruiseSpeed(Math.max(0, x));
+  }
+
+  // ------------------------------------------------------------------ construction
+
+  /** Ajoute une plateforme dont `top` est la surface (gauche -> droite). */
+  addSolid(top, kind, joinRight) {
+    const joinLeft = this.joinNext;
+    const bottom = [];
+    for (let i = top.length - 1; i >= 0; i--) bottom.push({ x: top[i].x, y: top[i].y - THICK });
+    const poly = top.concat(bottom);
+    const skip = new Set();
+    if (joinRight) skip.add(top.length - 1);  // côté droit (dernier point du haut -> premier du bas)
+    if (joinLeft) skip.add(poly.length - 1);  // côté gauche (dernier du bas -> premier du haut)
+    let minY = Infinity;
+    for (const p of top) minY = Math.min(minY, p.y);
+    const solid = {
+      poly, top, kind, skip, joinLeft, joinRight,
+      minX: top[0].x, maxX: top[top.length - 1].x, minY: minY - THICK,
+      id: this.pieces++,
+    };
+    this.world.addSolid(solid);
+    this.solids.push(solid);
+    const end = top[top.length - 1];
+    this.x = end.x;
+    this.y = end.y;
+    this.joinNext = joinRight;
+    this.lastKind = kind;
+    return solid;
+  }
+
+  /** Échantillonne une surface y = y0 + f(u), u ∈ [0,1], sur une longueur L. */
+  shape(L, f) {
+    const n = Math.max(2, Math.ceil(L / STEP));
+    const top = [];
+    for (let i = 0; i <= n; i++) {
+      const u = i / n;
+      top.push({ x: this.x + u * L, y: this.y + f(u) });
+    }
+    return top;
+  }
+
+  // ------------------------------------------------------------------ morceaux
+
+  flat(L, kind = 'flat', gapAfter = false) {
+    return this.addSolid(this.shape(L, () => 0), kind, !gapAfter);
+  }
+
+  /** Pente adoucie (raccord en S, tangente nulle aux deux bouts). */
+  slope(L, dy) {
+    return this.addSolid(this.shape(L, (u) => (dy * (1 - Math.cos(Math.PI * u))) / 2), dy > 0 ? 'climb' : 'descent', true);
+  }
+
+  /** Bosse en cosinus : à vitesse élevée elle fait décoller la moto. */
+  hill(L, h) {
+    return this.addSolid(this.shape(L, (u) => (h * (1 - Math.cos(2 * Math.PI * u))) / 2), 'hill', true);
+  }
+
+  rollers(n, L, h) {
+    return this.addSolid(
+      this.shape(L * n, (u) => (h * (1 - Math.cos(2 * Math.PI * u * n))) / 2),
+      'rollers', true,
+    );
+  }
+
+  /** Table : montée, plateau, descente. Saut sans risque de tomber dans le vide. */
+  tabletop(h, top) {
+    const up = h * 2.6;
+    const L = up * 2 + top;
+    return this.addSolid(this.shape(L, (u) => {
+      const x = u * L;
+      if (x < up) return (h * (1 - Math.cos((Math.PI * x) / up))) / 2;
+      if (x < up + top) return h;
+      return (h * (1 + Math.cos((Math.PI * (x - up - top)) / up))) / 2;
+    }), 'tabletop', true);
+  }
+
+  /**
+   * Marche descendante au-dessus d'un vide : la plateforme suivante est plus basse,
+   * d'au moins la hauteur de chute nécessaire pour franchir le vide à la vitesse actuelle.
+   */
+  dropGap(gap, extraDrop) {
+    this.flat(4, 'edge', true);
+    const v = this.speedAt(this.x);
+    const t = gap / v;
+    const fall = 0.5 * PHYS.gravity * t * t;
+    this.x += gap;
+    this.y -= fall + 0.7 + extraDrop;
+    this.joinNext = false;
+    return this.flat(10 + this.rng() * 6, 'landing');
+  }
+
+  // ------------------------------------------------------------------ génération
+
+  /** Catalogue des morceaux : poids selon la difficulté et fonction de construction. */
+  catalogue(d) {
+    const r = this.rng;
+    return [
+      { kind: 'flat', w: 1.2 - d * 0.6, build: () => this.flat(8 + r() * 14) },
+      { kind: 'hill', w: 1.2, build: () => this.hill(14 + r() * 10, 1.2 + r() * (1.5 + d * 2)) },
+      { kind: 'rollers', w: 0.5 + d * 0.8, build: () => this.rollers(2 + Math.floor(r() * 3), 8 + r() * 3, 0.45 + r() * (0.4 + d * 0.4)) },
+      { kind: 'descent', w: 1.0, build: () => this.slope(16 + r() * 16, -(3 + r() * (4 + d * 6))) },
+      { kind: 'climb', w: 0.7, build: () => this.slope(16 + r() * 14, 2 + r() * 3) },
+      { kind: 'tabletop', w: 0.8 + d * 0.4, build: () => this.tabletop(1.6 + r() * (1 + d * 1.5), 8 + r() * 8) },
+      { kind: 'dropGap', w: 0.3 + d * 1.0, build: () => this.dropGap(3 + r() * (2 + d * 4), r() * d * 2) },
+    ];
+  }
+
+  nextPiece() {
+    const d = this.difficulty();
+    const list = this.catalogue(d).filter((p) => p.kind !== this.lastKind || p.kind === 'flat');
+    let total = 0;
+    for (const p of list) total += Math.max(0, p.w);
+    let pick = this.rng() * total;
+    for (const p of list) {
+      pick -= Math.max(0, p.w);
+      if (pick <= 0) { p.build(); break; }
+    }
+    // Courte zone de respiration entre deux éléments, plus courte quand la difficulté monte.
+    if (this.joinNext && this.rng() < 0.7 - d * 0.4) this.flat(4 + this.rng() * 8 * (1 - d));
+  }
+
+  /** Génère jusqu'à `ahead` et supprime ce qui est derrière `behind`. */
+  update(ahead, behind) {
+    let guard = 0;
+    while (this.x < ahead && guard++ < 50) this.nextPiece();
+    while (this.solids.length && this.solids[0].maxX < behind) {
+      this.world.removeSolid(this.solids.shift());
+    }
+  }
+
+  /** Hauteur sous laquelle on considère que la moto est tombée dans le vide. */
+  killY(x) {
+    let y = Infinity;
+    for (const s of this.solids) {
+      if (s.maxX < x - 30 || s.minX > x + 30) continue;
+      y = Math.min(y, s.minY);
+    }
+    return (y === Infinity ? this.y : y) - 12;
+  }
+
+  /** Point de surface (x croissant) le plus proche — utile pour le spawn et les tests. */
+  surfaceY(x) {
+    for (const s of this.solids) {
+      if (x < s.minX || x > s.maxX) continue;
+      const t = s.top;
+      for (let i = 1; i < t.length; i++) {
+        if (t[i].x >= x) {
+          const u = (x - t[i - 1].x) / (t[i].x - t[i - 1].x || 1);
+          return t[i - 1].y + (t[i].y - t[i - 1].y) * u;
+        }
+      }
+    }
+    return null;
+  }
+}
+
